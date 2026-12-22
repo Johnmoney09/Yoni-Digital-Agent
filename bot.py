@@ -15,6 +15,13 @@ CANDIDATE_MODELS = [
     "gemini-2.5-flash",
 ]
 
+TOPICS = [
+    "AI tools and workflows",
+    "digital skills and free courses",
+    "business and growth insights",
+    "technology updates and developer/creator tools",
+]
+
 
 def _call_gemini(model: str, prompt: str, use_search: bool) -> str:
     url = (
@@ -31,14 +38,16 @@ def _call_gemini(model: str, prompt: str, use_search: bool) -> str:
     return data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 
-def fetch_trending_post() -> tuple[str, str]:
+def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
+    focus_area = TOPICS[run_index % len(TOPICS)]
+
     prompt = (
-        "Find ONE current, trending, or viral AI tool, technology update, "
-        "business insight, or free digital skill worth learning right now.\n"
+        f"Use Google Search to find ONE current, trending, or viral item in: {focus_area}. "
+        "It can cover tech, business, skills, AI tools, or broader digital trends.\n"
         "Write a Telegram channel post in English using this exact structure (under 850 characters):\n"
-        "📌 [Title[Short, punchy title]\n]\n"
+        "📌 [Title:] [Short, punchy title]\n"
         "1. [Name] ([verified link if available]) - [Short value/role]\n"
-        "👉 [Free Tier:] [Brief note on free access; remind readers to verify current limits]\n"
+        "👉 [Free Tier / Takeaway:] [Brief note on free access or key insight; remind readers to verify current limits]\n"
         "👌 [How to Use:] [1-2 short steps]\n"
         "👌 Example: [Short prompt or practical use case]\n"
         "📩 Join : @YoNiDigital1\n\n"
@@ -46,7 +55,7 @@ def fetch_trending_post() -> tuple[str, str]:
         "IMAGE_QUERY: [2-4 English keywords for an Unsplash photo, e.g. artificial intelligence workspace]"
     )
 
-    rawrawxt = None
+    raw_text = None
     last_error = None
 
     for model in CANDIDATE_MODELS:
@@ -62,20 +71,12 @@ def fetch_trending_post() -> tuple[str, str]:
             break
 
     if not raw_text:
-        print(f"All Gemini attempts failed, using fallback caption: {last_error}")
-        fallback_caption = (
-            "📌 Topic: Free AI Workflows for Daily Productivity\n"
-            "1. Perplexity (https://www.perplexity.ai) - Fast cited research\n"
-            "👉 Free Tier: Basic searches are free; verify current limits on site.\n"
-            "👌 How to Use: Enter your topic and review cited sources.\n"
-            "👌 Example: Summarize top digital skills for freelancers.\n"
-        )
-        return fallback_caption[:1000], "technology workspace"
+        raise RuntimeError(f"All Gemini attempts failed: {last_error}")
 
     query_match = re.search(r"IMAGE_QUERY:\s*(.+)", raw_text)
     image_query = query_match.group(1).strip() if query_match else "technology digital business"
 
-    caption = re.sub(r"\n?IMAGE_QUERY:\s*.+", "", raw_text).strip()
+    caption = re.sub(r"\n?IMAGE_QUERY:.*", "", raw_text, flags=re.S).strip()
     caption = caption[:1000]
     return caption, image_query
 
@@ -121,6 +122,11 @@ def post_to_channel(caption: str, photo_path: str) -> None:
 
 
 if __name__ == "__main__":
-    caption, query = fetch_trending_post()
+    run_number = int(os.getenv("GITHUB_RUN_NUMBER", "0"))
+    caption, query = fetch_trending_post(run_index=run_number)
     photo_path = download_unsplash_photo(query)
-    post_to_channel(caption, photo_path)
+    try:
+        post_to_channel(caption, photo_path)
+    finally:
+        if photo_path == TEMP_PHOTO and os.path.exists(TEMP_PHOTO):
+            os.remove(TEMP_PHOTO)
