@@ -23,20 +23,25 @@ TOPICS = [
 ]
 
 
-def _call_gemini(model: str, prompt: str, use_search: bool) -> str:
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={GEMINI_API_KEY}"
-    )
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
-    if use_search:
-        payload["tools"] = [{"google_search": {}}]
-
-    resp = requests.post(url, json=payload, timeout=45)
-    resp.raise_for_status()
-    data = resp.json()
-    return data["candidates"][0]["content"]["parts"][0]["text"].strip()
-
+def get_available_models() -> list[str]:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
+    try:
+        resp = requests.get(url, timeout=20)
+        resp.raise_for_status()
+        models = resp.json().get("models", [])
+        names = []
+        for m in models:
+            methods = m.get("supportedGenerationMethods", [])
+            name = m.get("name", "").replace("models/", "")
+            if "generateContent" in methods and "gemini" in name:
+                names.append(name)
+        # Flash ሞዴሎችን በቅድሚያ አስቀምጥ
+        names.sort(key=lambda x: (0 if "flash" in x else 1, x))
+        print("Available models:", names[:10])
+        return names
+    except Exception as exc:
+        print("ListModels failed:", exc)
+        return []
 
 def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
     focus_area = TOPICS[run_index % len(TOPICS)]
@@ -58,7 +63,11 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
     raw_text = None
     last_error = None
 
-    for model in CANDIDATE_MODELS:
+        models_to_try = get_available_models()
+    if not models_to_try:
+        models_to_try = ["gemini-flash-latest", "gemini-2.5-flash"]
+
+    for model in models_to_try:
         for use_search in (True, False):
             try:
                 raw_text = _call_gemini(model, prompt, use_search)
@@ -69,7 +78,7 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
                 print(f"Gemini failed ({model}, search={use_search}): {exc}")
         if raw_text:
             break
-
+            
     if not raw_text:
         raise RuntimeError(f"All Gemini attempts failed: {last_error}")
 
