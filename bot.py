@@ -67,6 +67,10 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
     if not models_to_try:
         models_to_try = ["gemini-flash-latest", "gemini-2.5-flash"]
 
+        models_to_try = get_available_models()
+    if not models_to_try:
+        models_to_try = ["gemini-2.5-flash", "gemini-flash-latest"]
+
     for model in models_to_try:
         for use_search in (True, False):
             try:
@@ -78,7 +82,7 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
                 print(f"Gemini failed ({model}, search={use_search}): {exc}")
         if raw_text:
             break
-            
+
     if not raw_text:
         raise RuntimeError(f"All Gemini attempts failed: {last_error}")
 
