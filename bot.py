@@ -1,71 +1,90 @@
-import datetime
 import os
+import re
 import requests
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHANNEL_ID = os.environ["TELEGRAM_CHANNEL_ID"]
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-PHOTO_PATH = "PHOTO_PATH.png"
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
+UNSPLASH_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
+FALLBACK_PHOTO = "PHOTO_PATH.png"
+TEMP_PHOTO = "post_image.jpg"
 
-TOPICS = [
-    ("ቴክኖሎጂ እና AI", "ለዕለታዊ ስራ እና ፍጥነት የሚጠቅም 1 የAI ወይም productivity ዘዴ በ3 አጭር ነጥብ ግለጽ።"),
-    ("ነፃ ክህሎት እና ስልጠና", "ጀማሪዎች በነፃ ሊጀምሩት የሚችሉ አንድ ጠቃሚ የዲጂታል ክህሎት (ለምሳሌ Excel, UI/UX, basic coding, copywriting) በ3 አጭር ነጥብ ግለጽ።"),
-    ("Business Insider", "በኦንላይን ገቢ፣ freelancing ወይም digital service ውስጥ የሚሰራ 1 ተግባራዊ የቢዝነስ ምክር በ3 አጭር ነጥብ ግለጽ።"),
-    ("የገበያ ጥንቃቄ እና እድገት", "ዲጂታል ግብይት እና ኦንላይን ስራ ላይ ከስህተት የሚጠብቅ 1 ጥንቃቄ እና ፈጣን ምክር በ3 አጭር ነጥብ ግለጽ።"),
-]
+MODEL_NAME = "gemini-2.5-flash"  # Update if your API key expects a different model name
 
-def generate_caption() -> str:
-    day_index = datetime.datetime.now(datetime.timezone.utc).weekday() % len(TOPICS)
-    title, instruction = TOPICS[day_index]
 
-    fallback = (
-        f"⚡ {title}\n"
-        "• ትንሽ ነገር ዛሬ ጀምር፣ በተከታታይ አሻሽል\n"
-        "• ራስህን የምትለካበት 1 ትንሽ ፕሮጀክት ስራ\n"
-        "• ታማኝነት እና ግልጽ አገልግሎት ደንበኛ ያቆያሉ\n\n"
-        "📩 Contact: @DigitalJON"
-    )
-
-    if not GEMINI_API_KEY:
-        return fallback
-
+def fetch_trending_post() -> tuple[str, str]:
     prompt = (
-        f"ርዕስ: {title}\n"
-        f"ተልዕኮ: {instruction}\n"
-        "መስፈርቶች:\n"
-        "- በአማርኛ ጻፍ፣ በጣም አጭር እና ተነባቢ ይሁን (ከ110 ቃላት አይብለጥ)።\n"
-        "- ሊንክ ወይም የውሸት ነፃ ኮርስ ቃል ገባ አታካትት።\n"
-        "- መጨረሻ ላይ '📩 Contact: @DigitalJON' አስቀምጥ።"
+        "Use Google Search to find ONE current, trending, or viral AI tool, technology update, "
+        "business insight, or free digital skill worth learning right now.\n"
+        "Write a Telegram channel post in English using this exact structure (under 900 characters):\n"
+        "📌 Topic: [Short, punchy title]\n"
+        "1. [Name] ([verified link if available]) - [Short value/role]\n"
+        "👉 Free Tier: [Brief note on free access; remind readers to verify current limits]\n"
+        "👌 How to Use: [1-2 short steps]\n"
+        "👌 Example: [Short prompt or practical use case]\n"
+        "After the last line, output on a new line ONLY:\n"
+        "IMAGE_QUERY: [2-4 English keywords for an Unsplash photo, e.g. artificial intelligence workspace]"
     )
 
     url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{MODEL_NAME}:generateContent?key={GEMINI_API_KEY}"
     )
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "tools": [{"google_search": {}}],
+    }
+
+    r = requests.post(url, json=payload, timeout=45)
+    r.raise_for_status()
+    raw_text = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+
+    query_match = re.search(r"IMAGE_QUERY:\s*(.+)", raw_text)
+    image_query = query_match.group(1).strip() if query_match else "technology digital business"
+
+    caption = re.sub(r"\n?IMAGE_QUERY:\s*.+", "", raw_text).strip()
+    caption = caption[:1000]
+    return caption, image_query
+
+
+def download_unsplash_photo(query: str) -> str:
+    if not UNSPLASH_KEY:
+        return FALLBACK_PHOTO
 
     try:
-        r = requests.post(url, json=payload, timeout=30)
-        r.raise_for_status()
-        data = r.json()
-        text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        return text[:950] if text else fallback
-    except Exception as exc:
-        print("Gemini fallback used:", exc)
-        return fallback
+        resp = requests.get(
+            "https://api.unsplash.com/photos/random",
+            params={"query": query, "orientation": "landscape"},
+            headers={"Authorization": f"Client-ID {UNSPLASH_KEY}"},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        img_url = resp.json()["urls"]["regular"]
 
-def post_to_channel(caption: str) -> None:
+        img_resp = requests.get(img_url, timeout=30)
+        img_resp.raise_for_status()
+        with open(TEMP_PHOTO, "wb") as f:
+            f.write(img_resp.content)
+        return TEMP_PHOTO
+    except Exception as exc:
+        print("Unsplash fallback to logo:", exc)
+        return FALLBACK_PHOTO
+
+
+def post_to_channel(caption: str, photo_path: str) -> None:
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
-    with open(PHOTO_PATH, "rb") as png:
+    with open(photo_path, "rb") as img:
         resp = requests.post(
             url,
             data={"chat_id": CHANNEL_ID, "caption": caption},
-            files={"photo": png},
+            files={"photo": img},
             timeout=30,
         )
     print(resp.status_code, resp.text)
     resp.raise_for_status()
 
+
 if __name__ == "__main__":
-    caption = generate_caption()
-    post_to_channel(caption)
+    caption, query = fetch_trending_post()
+    photo_path = download_unsplash_photo(query)
+    post_to_channel(caption, photo_path)
