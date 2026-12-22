@@ -56,11 +56,11 @@ def generate_caption() -> str:
 
 def post_to_channel(caption: str) -> None:
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
-    with open(PHOTO_PATH, "rb") as img:
+    with open(PHOTO_PATH, "rb") as png:
         resp = requests.post(
             url,
             data={"chat_id": CHANNEL_ID, "caption": caption},
-            files={"photo": img},
+            files={"photo": png},
             timeout=30,
         )
     print(resp.status_code, resp.text)
