@@ -69,7 +69,6 @@ def fetch_trending_post() -> tuple[str, str]:
             "👉 Free Tier: Basic searches are free; verify current limits on site.\n"
             "👌 How to Use: Enter your topic and review cited sources.\n"
             "👌 Example: Summarize top digital skills for freelancers.\n"
-            "📩 Contact: @DigitalJON"
         )
         return fallback_caption[:1000], "technology workspace"
 
