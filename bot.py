@@ -36,17 +36,17 @@ def fetch_trending_post() -> tuple[str, str]:
         "Find ONE current, trending, or viral AI tool, technology update, "
         "business insight, or free digital skill worth learning right now.\n"
         "Write a Telegram channel post in English using this exact structure (under 850 characters):\n"
-        "📌 Topic: [Short, punchy title]\n"
+        "📌 [Title[Short, punchy title]\n]\n"
         "1. [Name] ([verified link if available]) - [Short value/role]\n"
-        "👉 Free Tier: [Brief note on free access; remind readers to verify current limits]\n"
-        "👌 How to Use: [1-2 short steps]\n"
+        "👉 [Free Tier:] [Brief note on free access; remind readers to verify current limits]\n"
+        "👌 [How to Use:] [1-2 short steps]\n"
         "👌 Example: [Short prompt or practical use case]\n"
-        "📩 Contact: @DigitalJON\n\n"
+        "📩 Join : @YoNiDigital1\n\n"
         "After the last line, output on a new line ONLY:\n"
         "IMAGE_QUERY: [2-4 English keywords for an Unsplash photo, e.g. artificial intelligence workspace]"
     )
 
-    raw_text = None
+    rawrawxt = None
     last_error = None
 
     for model in CANDIDATE_MODELS:
