@@ -1,0 +1,29 @@
+name: YoNi DIGITAL Auto Poster
+
+on:
+  schedule:
+    # ሰኞ (1), ረቡዕ (3), ዓርብ (5), እሁድ (0) - 06:00 UTC (09:00 EAT)
+    - cron: "0 6 * * 0,1,3,5"
+  workflow_dispatch: # ለሙከራ በእጅ ለማስነሳት
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Run bot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python bot.py
