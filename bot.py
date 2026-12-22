@@ -5,7 +5,7 @@ import requests
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHANNEL_ID = os.environ["TELEGRAM_CHANNEL_ID"]
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-PHOTO_PATH = "1000023121.jpg"
+PHOTO_PATH = "PHOTO_PATH.png"
 
 TOPICS = [
     ("ቴክኖሎጂ እና AI", "ለዕለታዊ ስራ እና ፍጥነት የሚጠቅም 1 የAI ወይም productivity ዘዴ በ3 አጭር ነጥብ ግለጽ።"),
