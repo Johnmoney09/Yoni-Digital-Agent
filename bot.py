@@ -9,12 +9,6 @@ UNSPLASH_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
 FALLBACK_PHOTO = "PHOTO_PATH.png"
 TEMP_PHOTO = "post_image.jpg"
 
-CANDIDATE_MODELS = [
-    "gemini-2.0-flash",
-    "gemini-1.5-flash",
-    "gemini-2.5-flash",
-]
-
 TOPICS = [
     "AI tools and workflows",
     "digital skills and free courses",
@@ -35,13 +29,28 @@ def get_available_models() -> list[str]:
             name = m.get("name", "").replace("models/", "")
             if "generateContent" in methods and "gemini" in name:
                 names.append(name)
-        # Flash ሞዴሎችን በቅድሚያ አስቀምጥ
         names.sort(key=lambda x: (0 if "flash" in x else 1, x))
         print("Available models:", names[:10])
         return names
     except Exception as exc:
         print("ListModels failed:", exc)
         return []
+
+
+def _call_gemini(model: str, prompt: str, use_search: bool) -> str:
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={GEMINI_API_KEY}"
+    )
+    payload = {"contents": [{"parts": [{"text": prompt}]}]}
+    if use_search:
+        payload["tools"] = [{"google_search": {}}]
+
+    resp = requests.post(url, json=payload, timeout=45)
+    resp.raise_for_status()
+    data = resp.json()
+    return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+
 
 def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
     focus_area = TOPICS[run_index % len(TOPICS)]
@@ -50,10 +59,10 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
         f"Use Google Search to find ONE current, trending, or viral item in: {focus_area}. "
         "It can cover tech, business, skills, AI tools, or broader digital trends.\n"
         "Write a Telegram channel post in English using this exact structure (under 850 characters):\n"
-        "📌 [Title:] [Short, punchy title]\n"
+        "📌 Title: [Short, punchy title]\n"
         "1. [Name] ([verified link if available]) - [Short value/role]\n"
-        "👉 [Free Tier / Takeaway:] [Brief note on free access or key insight; remind readers to verify current limits]\n"
-        "👌 [How to Use:] [1-2 short steps]\n"
+        "👉 Free Tier / Takeaway: [Brief note on free access or key insight; remind readers to verify current limits]\n"
+        "👌 How to Use: [1-2 short steps]\n"
         "👌 Example: [Short prompt or practical use case]\n"
         "📩 Join : @YoNiDigital1\n\n"
         "After the last line, output on a new line ONLY:\n"
@@ -63,13 +72,9 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
     raw_text = None
     last_error = None
 
-        models_to_try = get_available_models()
+    models_to_try = get_available_models()
     if not models_to_try:
         models_to_try = ["gemini-flash-latest", "gemini-2.5-flash"]
-
-        models_to_try = get_available_models()
-    if not models_to_try:
-        models_to_try = ["gemini-2.5-flash", "gemini-flash-latest"]
 
     for model in models_to_try:
         for use_search in (True, False):
