@@ -26,8 +26,8 @@ TOPICS = [
         "practical career, freelance, design, coding, marketing skills or free courses (NOT an AI tool)",
         (
             "👉 [Free access note; remind readers to verify current limits]\n\n"
-            "👌 How to use: [1-2 short steps]\n\n"
-            "👌 Example: [Short practical use case]"
+            "👌 [1-2 short steps]\n\n"
+            "👌 [Short practical use case]"
         ),
         "online learning laptop",
     ),
@@ -46,8 +46,8 @@ TOPICS = [
         "one trending AI tool, agent, or practical automation workflow",
         (
             "👉 [Free access note; remind readers to verify current limits]\n\n"
-            "👌 How to work: [1-2 short steps]\n\n"
-            "👌 Sample: [Short prompt or workflow]"
+            "👌 How to use: [1-2 short steps]\n\n"
+            "👌 Ex.: [Short prompt or workflow]"
         ),
         "artificial intelligence workspace",
     ),
