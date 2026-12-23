@@ -10,10 +10,61 @@ FALLBACK_PHOTO = "PHOTO_PATH.png"
 TEMP_PHOTO = "post_image.jpg"
 
 TOPICS = [
-    "AI tools and workflows",
-    "digital skills and free courses",
-    "business and growth insights",
-    "technology updates and developer/creator tools",
+    (
+        "Business & Growth",
+        "business models, startups, market trends, monetization, or founder insights (NOT an AI tool)",
+        (
+            "💡 [Main insight]\n"
+            "📊 Why It Matters: [Market or founder impact]\n"
+            "🎯 Action Idea: [One concrete thing to apply]"
+        ),
+        "business strategy office",
+    ),
+    (
+        "Digital Skills",
+        "practical career, freelance, design, coding, marketing skills or free courses (NOT an AI tool)",
+        (
+            "👉 [Free access note; remind readers to verify current limits]\n"
+            "👌 How to Use: [1-2 short steps]\n"
+            "👌 Example: [Short practical use case]"
+        ),
+        "online learning laptop",
+    ),
+    (
+        "Tech & Hardware",
+        "consumer tech, developer tools, cybersecurity, cloud, gadgets, or engineering updates (NOT an AI tool)",
+        (
+            "⚡ What Changed: [Core update]\n"
+            "🔍 Who Should Care: [Target audience]\n"
+            "🛠️ Practical Angle: [Real-world implication]"
+        ),
+        "modern hardware engineering",
+    ),
+    (
+        "AI Workflows",
+        "one trending AI tool, agent, or practical automation workflow",
+        (
+            "👉  [Free access note; remind readers to verify current limits]\n"
+            "👌 How to Use: [1-2 short steps]\n"
+            "👌 Example: [Short prompt or workflow]"
+        ),
+        "artificial intelligence workspace",
+    ),
+    (
+        "Impact Stories",
+        (
+            "a real, historically verified person from ANY field—tech founders, business leaders, "
+            "scientists, inventors, athletes, or creatives (such as Steve Jobs, Elon Musk, Jeff Bezos, "
+            "Marie Curie, Nikola Tesla, or Abebe Bikila)—who overcame a major setback or changed the world. "
+            "Avoid repeating the same person or sticking only to sports."
+        ),
+        (
+            "🌟  [Concise, vivid 2-3 sentence account of the turning point, failure, or breakthrough]\n"
+            "💡  [Core takeaway on discipline, vision, innovation, or resilience]\n"
+            "✅  [One 15-20 minute practical action the reader can take today]"
+        ),
+        "inspiring leader portrait workspace",
+    ),
 ]
 
 
@@ -52,21 +103,44 @@ def _call_gemini(model: str, prompt: str, use_search: bool) -> str:
     return data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 
+def _normalize_hashtags(caption: str) -> str:
+    tags = re.findall(r"#[A-Za-z0-9_]+", caption)
+    clean_tags = []
+    seen = set()
+    for t in tags:
+        key = t.lower()
+        if key not in seen:
+            seen.add(key)
+            clean_tags.append(t)
+
+    for default_tag in ("#DigitalTrends", "#TrendingNow"):
+        if len(clean_tags) < 3 and default_tag.lower() not in seen:
+            seen.add(default_tag.lower())
+            clean_tags.append(default_tag)
+
+    clean_tags = clean_tags[:4]
+    body = re.sub(r"(?:\n?\s*#[A-Za-z0-9_]+)+\s*$", "", caption).strip()
+    tag_line = " ".join(clean_tags)
+    combined = f"{body}\n\n{tag_line}" if tag_line else body
+    return combined[:1000]
+
+
 def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
-    focus_area = TOPICS[run_index % len(TOPICS)]
+    category_name, category_rule, category_format, default_query = TOPICS[run_index % len(TOPICS)]
 
     prompt = (
-        f"Use Google Search to find ONE current, trending, or viral item in: {focus_area}. "
-        "It can cover tech, business, skills, AI tools, or broader digital trends.\n"
-        "Write a Telegram channel post in English using this exact structure (under 850 characters):\n"
-        "📌 [Short, punchy title]\n"
-        "1. [Name] ([verified link if available]) - [Short value/role]\n"
-        "👉 [Brief note on free access or key insight; remind readers to verify current limits]\n"
-        "👌 How to Use: [1-2 short steps]\n"
-        "👌 Example: [Short prompt or practical use case]\n"
-        "📩 Join : @YoNiDigital1\n\n"
-        "After the last line, output on a new line ONLY:\n"
-        "IMAGE_QUERY: [2-4 English keywords for an Unsplash photo, e.g. artificial intelligence workspace]"
+        f"Use Google Search to find ONE current, trending, or verified item for category: {category_name}. "
+        f"Focus strictly on: {category_rule}.\n"
+        "Write a Telegram channel post in English using this exact structure (under 820 characters):\n"
+        "📌 Title: [Short, punchy title]\n"
+        f"{category_format}\n"
+        "📩 Join : @YoNiDigital1\n"
+        "#TopicTag1 #TopicTag2 #TrendingTag1 #TrendingTag2\n\n"
+        "Hashtag rules:\n"
+        "- First TWO hashtags MUST directly match this post's topic (CamelCase, no spaces).\n"
+        "- Next ONE or TWO hashtags MUST be current/trending tags relevant right now.\n"
+        "After the hashtags, output on a new line ONLY:\n"
+        "IMAGE_QUERY: [2-4 English keywords for an Unsplash photo matching the topic]"
     )
 
     raw_text = None
@@ -80,7 +154,7 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
         for use_search in (True, False):
             try:
                 raw_text = _call_gemini(model, prompt, use_search)
-                print(f"Gemini succeeded with model={model}, search={use_search}")
+                print(f"Gemini succeeded with model={model}, search={use_search} | category={category_name}")
                 break
             except Exception as exc:
                 last_error = exc
@@ -92,10 +166,10 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
         raise RuntimeError(f"All Gemini attempts failed: {last_error}")
 
     query_match = re.search(r"IMAGE_QUERY:\s*(.+)", raw_text)
-    image_query = query_match.group(1).strip() if query_match else "technology digital business"
+    image_query = query_match.group(1).strip() if query_match else default_query
 
     caption = re.sub(r"\n?IMAGE_QUERY:.*", "", raw_text, flags=re.S).strip()
-    caption = caption[:1000]
+    caption = _normalize_hashtags(caption)
     return caption, image_query
 
 
