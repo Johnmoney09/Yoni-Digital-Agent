@@ -1,12 +1,10 @@
 import html
-import json
 import os
 import re
 import requests
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHANNEL_ID = os.environ["TELEGRAM_CHANNEL_ID"]
-ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID", "").strip()
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
 UNSPLASH_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
 FALLBACK_PHOTO = "PHOTO_PATH.png"
@@ -37,7 +35,7 @@ TOPICS = [
         "Tech & Hardware",
         "consumer tech, developer tools, cybersecurity, cloud, gadgets, or engineering updates (NOT an AI tool)",
         (
-            "⚡ What Changed: [Core update]\n\n"
+            "⚡  [Core update]\n\n"
             "🔍 Who Should Care: [Target audience]\n\n"
             "🛠️ Practical Angle: [Real-world implication]"
         ),
@@ -140,11 +138,11 @@ def _format_html_caption(text: str) -> str:
         placeholders.append((token, match.group(0)))
         return token
 
-    protected = re.sub(
-        r"(?i)</?b>|(?i)<a\s+href=[\"']https?://[^\"']+[\"']>[^<]+</a>|(?i)</a>",
-        _keep_tag,
-        cleaned,
+    allowed_pattern = re.compile(
+        r"</?b>|<a\s+href=[\"']https?://[^\"']+[\"']>[^<]+</a>|</a>",
+        re.IGNORECASE,
     )
+    protected = allowed_pattern.sub(_keep_tag, cleaned)
 
     escaped = html.escape(protected, quote=False)
     for token, original in placeholders:
@@ -164,7 +162,7 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
         "every section (under 820 characters):\n"
         "📌 <b>[Short, punchy title]</b>\n\n"
         f"{category_format}\n\n"
-        "  Join : @YoNiDigital1\n\n"
+        "📩 Join : @YoNiDigital1\n\n"
         "#TopicTag1 #TopicTag2 #TrendingTag1 #TrendingTag2\n\n"
         "Formatting rules:\n"
         "- Use Telegram HTML ONLY: bold titles with <b>...</b> and links with <a href=\"URL\">Label</a>.\n"
@@ -232,39 +230,6 @@ def download_unsplash_photo(query: str) -> str:
         return FALLBACK_PHOTO
 
 
-def send_draft_for_approval(caption: str, photo_path: str) -> None:
-    if not ADMIN_CHAT_ID:
-        raise ValueError("ADMIN_CHAT_ID is required for draft approval mode.")
-    if not os.path.exists(photo_path):
-        raise FileNotFoundError(f"Photo not found: {photo_path}")
-
-    safe_caption = _format_html_caption(f"📝 DRAFT (not posted yet)\n\n{caption}")
-    reply_markup = {
-        "inline_keyboard": [
-            [
-                {"text": "✅ Approve & Post", "callback_data": "approve_post"},
-                {"text": "❌ Reject", "callback_data": "reject_post"},
-            ]
-        ]
-    }
-
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
-    with open(photo_path, "rb") as img:
-        resp = requests.post(
-            url,
-            data={
-                "chat_id": ADMIN_CHAT_ID,
-                "caption": safe_caption,
-                "parse_mode": "HTML",
-                "reply_markup": json.dumps(reply_markup),
-            },
-            files={"photo": img},
-            timeout=30,
-        )
-    print("Draft sent:", resp.status_code, resp.text)
-    resp.raise_for_status()
-
-
 def post_to_channel(caption: str, photo_path: str) -> None:
     if not os.path.exists(photo_path):
         raise FileNotFoundError(f"Photo not found: {photo_path}")
@@ -291,10 +256,7 @@ if __name__ == "__main__":
     caption, query = fetch_trending_post(run_index=run_number)
     photo_path = download_unsplash_photo(query)
     try:
-        if ADMIN_CHAT_ID:
-            send_draft_for_approval(caption, photo_path)
-        else:
-            post_to_channel(caption, photo_path)
+        post_to_channel(caption, photo_path)
     finally:
         if photo_path == TEMP_PHOTO and os.path.exists(TEMP_PHOTO):
             os.remove(TEMP_PHOTO)
