@@ -55,10 +55,10 @@ TOPICS = [
         "Impact Stories",
         (
             "a real, historically verified person from ANY field—tech founders, business leaders, "
-            "scientists, inventors, athletes, or creatives (such as Steve Jobs, Elon Musk, Jeff Bezos, "
-            "Marie Curie, Nikola Tesla, or Abebe Bikila)—who overcame a major setback or changed the world. "
-            "Avoid repeating the same person or sticking only to sports."
+            "scientists, inventors, athletes, or creatives—who overcame a major setback or changed the world. "
+            "Pick a different region, era, or discipline than the last 5 posts, and avoid repeating the same person."
         ),
+
         (
             "🌟 [Concise, vivid 2-3 sentence account of the turning point, failure, or breakthrough]\n\n"
             "💡 [Core takeaway on discipline, vision, innovation, or resilience]\n\n"
