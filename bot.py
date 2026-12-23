@@ -1,9 +1,12 @@
+import html
+import json
 import os
 import re
 import requests
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHANNEL_ID = os.environ["TELEGRAM_CHANNEL_ID"]
+ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID", "").strip()
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
 UNSPLASH_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
 FALLBACK_PHOTO = "PHOTO_PATH.png"
@@ -14,8 +17,8 @@ TOPICS = [
         "Business & Growth",
         "business models, startups, market trends, monetization, or founder insights (NOT an AI tool)",
         (
-            "💡 [Main insight]\n"
-            "📊 Why It Matters: [Market or founder impact]\n"
+            "💡 [Main insight]\n\n"
+            "📊 Why It Matters: [Market or founder impact]\n\n"
             "🎯 Action Idea: [One concrete thing to apply]"
         ),
         "business strategy office",
@@ -24,8 +27,8 @@ TOPICS = [
         "Digital Skills",
         "practical career, freelance, design, coding, marketing skills or free courses (NOT an AI tool)",
         (
-            "👉 [Free access note; remind readers to verify current limits]\n"
-            "👌 How to Use: [1-2 short steps]\n"
+            "👉 [Free access note; remind readers to verify current limits]\n\n"
+            "👌 How to Use: [1-2 short steps]\n\n"
             "👌 Example: [Short practical use case]"
         ),
         "online learning laptop",
@@ -34,8 +37,8 @@ TOPICS = [
         "Tech & Hardware",
         "consumer tech, developer tools, cybersecurity, cloud, gadgets, or engineering updates (NOT an AI tool)",
         (
-            "⚡ What Changed: [Core update]\n"
-            "🔍 Who Should Care: [Target audience]\n"
+            "⚡ What Changed: [Core update]\n\n"
+            "🔍 Who Should Care: [Target audience]\n\n"
             "🛠️ Practical Angle: [Real-world implication]"
         ),
         "modern hardware engineering",
@@ -44,8 +47,8 @@ TOPICS = [
         "AI Workflows",
         "one trending AI tool, agent, or practical automation workflow",
         (
-            "👉  [Free access note; remind readers to verify current limits]\n"
-            "👌 How to Use: [1-2 short steps]\n"
+            "👉 [Free access note; remind readers to verify current limits]\n\n"
+            "👌 How to Use: [1-2 short steps]\n\n"
             "👌 Example: [Short prompt or workflow]"
         ),
         "artificial intelligence workspace",
@@ -59,9 +62,9 @@ TOPICS = [
             "Avoid repeating the same person or sticking only to sports."
         ),
         (
-            "🌟  [Concise, vivid 2-3 sentence account of the turning point, failure, or breakthrough]\n"
-            "💡  [Core takeaway on discipline, vision, innovation, or resilience]\n"
-            "✅  [One 15-20 minute practical action the reader can take today]"
+            "🌟 [Concise, vivid 2-3 sentence account of the turning point, failure, or breakthrough]\n\n"
+            "💡 [Core takeaway on discipline, vision, innovation, or resilience]\n\n"
+            "✅ [One 15-20 minute practical action the reader can take today]"
         ),
         "inspiring leader portrait workspace",
     ),
@@ -120,9 +123,35 @@ def _normalize_hashtags(caption: str) -> str:
 
     clean_tags = clean_tags[:4]
     body = re.sub(r"(?:\n?\s*#[A-Za-z0-9_]+)+\s*$", "", caption).strip()
+    body = re.sub(r"\n{3,}", "\n\n", body)
     tag_line = " ".join(clean_tags)
     combined = f"{body}\n\n{tag_line}" if tag_line else body
     return combined[:1000]
+
+
+def _format_html_caption(text: str) -> str:
+    cleaned = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text, flags=re.S)
+    cleaned = re.sub(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", r"\1", cleaned)
+
+    placeholders: list[tuple[str, str]] = []
+
+    def _keep_tag(match: re.Match) -> str:
+        token = f"@@TGHTML{len(placeholders)}@@"
+        placeholders.append((token, match.group(0)))
+        return token
+
+    protected = re.sub(
+        r"(?i)</?b>|(?i)<a\s+href=[\"']https?://[^\"']+[\"']>[^<]+</a>|(?i)</a>",
+        _keep_tag,
+        cleaned,
+    )
+
+    escaped = html.escape(protected, quote=False)
+    for token, original in placeholders:
+        escaped = escaped.replace(token, original)
+
+    escaped = re.sub(r"\n{3,}", "\n\n", escaped)
+    return escaped[:1024]
 
 
 def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
@@ -131,11 +160,16 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
     prompt = (
         f"Use Google Search to find ONE current, trending, or verified item for category: {category_name}. "
         f"Focus strictly on: {category_rule}.\n"
-        "Write a Telegram channel post in English using this exact structure (under 820 characters):\n"
-        "📌 Title: [Short, punchy title]\n"
-        f"{category_format}\n"
-        "📩 Join : @YoNiDigital1\n"
+        "Write a Telegram channel post in English using this exact structure with ONE blank line between "
+        "every section (under 820 characters):\n"
+        "📌 <b>[Short, punchy title]</b>\n\n"
+        f"{category_format}\n\n"
+        "  Join : @YoNiDigital1\n\n"
         "#TopicTag1 #TopicTag2 #TrendingTag1 #TrendingTag2\n\n"
+        "Formatting rules:\n"
+        "- Use Telegram HTML ONLY: bold titles with <b>...</b> and links with <a href=\"URL\">Label</a>.\n"
+        "- NEVER use ** or raw Markdown asterisks, and do not keep literal [brackets].\n"
+        "- Leave a blank line between every emoji-headed block.\n"
         "Hashtag rules:\n"
         "- First TWO hashtags MUST directly match this post's topic (CamelCase, no spaces).\n"
         "- Next ONE or TWO hashtags MUST be current/trending tags relevant right now.\n"
@@ -170,6 +204,7 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
 
     caption = re.sub(r"\n?IMAGE_QUERY:.*", "", raw_text, flags=re.S).strip()
     caption = _normalize_hashtags(caption)
+    caption = _format_html_caption(caption)
     return caption, image_query
 
 
@@ -197,15 +232,53 @@ def download_unsplash_photo(query: str) -> str:
         return FALLBACK_PHOTO
 
 
-def post_to_channel(caption: str, photo_path: str) -> None:
+def send_draft_for_approval(caption: str, photo_path: str) -> None:
+    if not ADMIN_CHAT_ID:
+        raise ValueError("ADMIN_CHAT_ID is required for draft approval mode.")
     if not os.path.exists(photo_path):
         raise FileNotFoundError(f"Photo not found: {photo_path}")
+
+    safe_caption = _format_html_caption(f"📝 DRAFT (not posted yet)\n\n{caption}")
+    reply_markup = {
+        "inline_keyboard": [
+            [
+                {"text": "✅ Approve & Post", "callback_data": "approve_post"},
+                {"text": "❌ Reject", "callback_data": "reject_post"},
+            ]
+        ]
+    }
 
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
     with open(photo_path, "rb") as img:
         resp = requests.post(
             url,
-            data={"chat_id": CHANNEL_ID, "caption": caption},
+            data={
+                "chat_id": ADMIN_CHAT_ID,
+                "caption": safe_caption,
+                "parse_mode": "HTML",
+                "reply_markup": json.dumps(reply_markup),
+            },
+            files={"photo": img},
+            timeout=30,
+        )
+    print("Draft sent:", resp.status_code, resp.text)
+    resp.raise_for_status()
+
+
+def post_to_channel(caption: str, photo_path: str) -> None:
+    if not os.path.exists(photo_path):
+        raise FileNotFoundError(f"Photo not found: {photo_path}")
+
+    safe_caption = _format_html_caption(caption)
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
+    with open(photo_path, "rb") as img:
+        resp = requests.post(
+            url,
+            data={
+                "chat_id": CHANNEL_ID,
+                "caption": safe_caption,
+                "parse_mode": "HTML",
+            },
             files={"photo": img},
             timeout=30,
         )
@@ -218,7 +291,10 @@ if __name__ == "__main__":
     caption, query = fetch_trending_post(run_index=run_number)
     photo_path = download_unsplash_photo(query)
     try:
-        post_to_channel(caption, photo_path)
+        if ADMIN_CHAT_ID:
+            send_draft_for_approval(caption, photo_path)
+        else:
+            post_to_channel(caption, photo_path)
     finally:
         if photo_path == TEMP_PHOTO and os.path.exists(TEMP_PHOTO):
             os.remove(TEMP_PHOTO)
