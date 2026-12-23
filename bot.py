@@ -69,6 +69,27 @@ TOPICS = [
 ]
 
 
+def load_recent_history(limit: int = 12) -> list[str]:
+    if not os.path.exists(HISTORY_FILE):
+        return []
+    try:
+        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data[-limit:] if isinstance(data, list) else []
+    except Exception:
+        return []
+
+def save_to_history(caption: str, limit: int = 30) -> None:
+    first_line = caption.splitlines()[0].strip() if caption.splitlines() else ""
+    clean_title = re.sub(r"<[^>]+>", "", first_line).strip()
+    if not clean_title:
+        return
+    history = load_recent_history(limit=limit)
+    if clean_title not in history[-5:]:
+        history.append(clean_title)
+        with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+            json.dump(history[-limit:], f, ensure_ascii=False, indent=2)
+
 def get_available_models() -> list[str]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
     try:
