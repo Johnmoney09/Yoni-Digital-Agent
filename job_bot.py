@@ -262,7 +262,7 @@ def post_to_channel(caption: str, photo_path: str) -> None:
     if not os.path.exists(photo_path):
         raise FileNotFoundError(f"Photo not found: {photo_path}")
 
-    safe_caption = _format_html_caption(caption)
+    safe_caption = html.unescape(text)
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
     with open(photo_path, "rb") as img:
         resp = requests.post(
