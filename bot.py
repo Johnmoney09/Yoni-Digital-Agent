@@ -15,9 +15,9 @@ TOPICS = [
         "Business & Growth",
         "business models, startups, market trends, monetization, or founder insights (NOT an AI tool)",
         (
-            "💡 [Main insight]\n\n"
-            "📊 Why It Matters: [Market or founder impact]\n\n"
-            "🎯 Action Idea: [One concrete thing to apply]"
+            "💡 [Main insight in natural Amharic + key English business terms]\n\n"
+            "📊 [Market, revenue, or founder impact]\n\n"
+            "🎯 [One concrete action step to apply]"
         ),
         "business strategy office",
     ),
@@ -26,7 +26,7 @@ TOPICS = [
         "practical career, freelance, design, coding, marketing skills or free courses (NOT an AI tool)",
         (
             "👉 [Free access note; remind readers to verify current limits]\n\n"
-            "👌 How to Use: [1-2 short steps]\n\n"
+            "👌 How to use: [1-2 short steps]\n\n"
             "👌 Example: [Short practical use case]"
         ),
         "online learning laptop",
@@ -35,9 +35,9 @@ TOPICS = [
         "Tech & Hardware",
         "consumer tech, developer tools, cybersecurity, cloud, gadgets, or engineering updates (NOT an AI tool)",
         (
-            "⚡  [Core update]\n\n"
-            "🔍 Who Should Care: [Target audience]\n\n"
-            "🛠️ Practical Angle: [Real-world implication]"
+            "⚡ [Core update with exact model/version/spec]\n\n"
+            "🔍 [Target audience]\n\n"
+            "🛠️ [Real-world implication or fix]"
         ),
         "modern hardware engineering",
     ),
@@ -46,8 +46,8 @@ TOPICS = [
         "one trending AI tool, agent, or practical automation workflow",
         (
             "👉 [Free access note; remind readers to verify current limits]\n\n"
-            "👌 How to Use: [1-2 short steps]\n\n"
-            "👌 Example: [Short prompt or workflow]"
+            "👌 How to work: [1-2 short steps]\n\n"
+            "👌 Sample: [Short prompt or workflow]"
         ),
         "artificial intelligence workspace",
     ),
@@ -76,11 +76,13 @@ def get_available_models() -> list[str]:
         resp.raise_for_status()
         models = resp.json().get("models", [])
         names = []
+        blocked = ("image", "audio", "tts", "veo", "embedding")
         for m in models:
             methods = m.get("supportedGenerationMethods", [])
             name = m.get("name", "").replace("models/", "")
             if "generateContent" in methods and "gemini" in name:
-                names.append(name)
+                if not any(b in name.lower() for b in blocked):
+                    names.append(name)
         names.sort(key=lambda x: (0 if "flash" in x else 1, x))
         print("Available models:", names[:10])
         return names
@@ -158,8 +160,11 @@ def fetch_trending_post(run_index: int = 0) -> tuple[str, str]:
     prompt = (
         f"Use Google Search to find ONE current, trending, or verified item for category: {category_name}. "
         f"Focus strictly on: {category_rule}.\n"
-        "Write a Telegram channel post in English using this exact structure with ONE blank line between "
-        "every section (under 820 characters):\n"
+        "Write a Telegram channel post using natural Amharic-led English code-switching "
+        "(like Ethiopian tech/business creators talk—clear, engaging, NOT stiff word-for-word translation). "
+        "Keep framing and main explanations in natural Amharic, while keeping technical terms, "
+        "tool names, metrics, and short precision phrases in English where natural.\n"
+        "Use this exact structure with ONE blank line between every section (under 760 characters):\n"
         "📌 <b>[Short, punchy title]</b>\n\n"
         f"{category_format}\n\n"
         "📩 Join : @YoNiDigital1\n\n"
