@@ -2,7 +2,9 @@ name: Post Jobs & Scholarships
 
 on:
   schedule:
-    - cron: "30 6 * * *"
+    - cron: "0 6 * * *"
+    - cron: "0 12 * * *"
+    - cron: "0 17 * * *"
   workflow_dispatch:
 
 permissions:
