@@ -9,7 +9,7 @@ BOT_TOKEN = os.getenv("JOB_BOT_TOKEN") or os.environ["TELEGRAM_BOT_TOKEN"]
 CHANNEL_ID = os.environ["JOB_CHANNEL_ID"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
 UNSPLASH_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
-FALLBACK_PHOTO = "PHOTO_PATH.png"
+FALLBACK_PHOTO = "ethiopia_top_companies_banner.png"
 TEMP_PHOTO = "job_post_image.jpg"
 HISTORY_FILE = "job_history.json"
 HEADERS = {"User-Agent": "YoniDigitalAgent/1.0 (contact@example.com)"}
@@ -156,29 +156,42 @@ def _has_expired_deadline(text: str, now_utc: datetime) -> bool:
 
 
 def _normalize_hashtags(caption: str, kind: str) -> str:
-    tags = re.findall(r"#[A-Za-z0-9_]+", caption)
-    clean_tags = []
+    raw_tags = re.findall(r"#[A-Za-z0-9_]+", caption)
+    blocked = {
+        "#applynow",
+        "#careerboost",
+        "#hiringnow",
+        "#studyabroad2027",
+    }
+
+    dynamic_tags = []
     seen = set()
-    for t in tags:
-        key = t.lower()
-        if key not in seen:
-            seen.add(key)
-            clean_tags.append(t)
+    for t in raw_tags:
+        low = t.lower()
+        if low in blocked or low in seen:
+            continue
+        seen.add(low)
+        dynamic_tags.append(t)
 
-    defaults = (
-        ("#FullyFunded", "#Scholarships2027", "#StudyAbroad", "#ApplyNow")
+    common_tags = (
+        ["#Scholarships2027", "#StudyAbroad"]
         if kind == "scholarship"
-        else ("#EthiopiaJobs", "#VacancyET", "#CareerBoost", "#HiringNow")
+        else ["#EthiopiaJobs", "#VacancyET"]
     )
-    for tag in defaults:
-        if len(clean_tags) < 4 and tag.lower() not in seen:
-            seen.add(tag.lower())
-            clean_tags.append(tag)
 
-    clean_tags = clean_tags[:4]
+    final_tags = dynamic_tags[:3]
+    for tag in common_tags:
+        low = tag.lower()
+        if low not in {x.lower() for x in final_tags} and len(final_tags) < 5:
+            final_tags.append(tag)
+
+    # Ensure at least 1 common tag is always present
+    if not any(t.lower() in {c.lower() for c in common_tags} for t in final_tags):
+        final_tags = (final_tags[:3] + common_tags[:1])[:4]
+
     body = re.sub(r"(?:\n?\s*#[A-Za-z0-9_]+)+\s*$", "", caption).strip()
     body = re.sub(r"\n{3,}", "\n\n", body)
-    tag_line = " ".join(clean_tags)
+    tag_line = " ".join(final_tags[:5])
     combined = f"{body}\n\n{tag_line}" if tag_line else body
     return combined[:960]
 
@@ -250,7 +263,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
             "IMAGE_QUERY: [Exact Company/Bank/NGO Name + 'building' or 'headquarters' or 'logo']"
         )
 
-    prompt = (
+        prompt = (
         f"Use Google Search to find ONE real, verified item for category: {category_name}. "
         f"Focus strictly on: {category_rule}.\n"
         f"Current posting time: {now_utc_str} (date: {today_str} / {today_iso}). "
@@ -264,7 +277,8 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
         "Rules:\n"
         "- Only use facts and URLs grounded in Google Search results; never invent deadlines or links.\n"
         "- Use Telegram HTML ONLY (<b>...</b> and <a href=\"https://...\">Label</a>). No ** or [brackets].\n"
-        "- Output 4 hashtags max."
+        "- Hashtags: include 1-2 common tags (#EthiopiaJobs/#VacancyET or #Scholarships2027/#StudyAbroad) "
+        "plus 2-3 specific/trending tags matching the country, university, sector, or role (4-5 max)."
         f"{history_clause}\n"
         "After the hashtags, output on a new line ONLY:\n"
         f"{image_rule}"
