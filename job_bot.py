@@ -312,7 +312,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
             "✅ Benefits: [Tuition, accommodation, stipend, or insurance if verified]\n\n"
             "⏳ Deadline: [Verified deadline or 'Check official page']\n\n"
             "🔗 Apply: <a href=\"URL\">Official Link</a>\n\n"
-            "📩 Join: @EthiopiaTopCompany\n\n"
+            "📩 Join: @EthioJobScholar\n\n"
             "#Scholarships2027 #StudyAbroad"
         )
         image_rule = (
@@ -325,7 +325,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
             "🏢 Company & Place: [Organization + City/Remote]\n\n"
             "📋 Requirement: [Key qualification, experience, or deadline if verified]\n\n"
             "🔗 Apply: <a href=\"URL\">Official Vacancy</a>\n\n"
-            "📩 Join: @EthiopiaTopCompany\n\n"
+            "📩 Join: @EthioJobScholar\n\n"
             "#EthiopiaJobs #VacancyET"
         )
         image_rule = (
