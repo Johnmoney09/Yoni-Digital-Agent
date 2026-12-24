@@ -171,19 +171,20 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
     if kind == "scholarship":
         template = (
             "🎓 <b>[Flag + Scholarship / Program Name & Year]</b>\n\n"
-            "🏛️ ተቋም & ሀገር: [Institution + Country]\n\n"
-            "📚 ደረጃ & ዘርፍ: [Degree/Program + Key fields]\n\n"
-            "✅ ጥቅሞች: [Tuition, accommodation, stipend, or insurance if verified]\n\n"
-            "⏳ ቀነ-ገደብ: [Verified deadline or 'Check official page']\n\n"
+            "🏛️ Institution & Country: [Institution + Country]\n\n"
+            "📚 Degree & Field: [Degree/Program + Key fields]\n\n"
+            "✅ Benefit: [Tuition, accommodation, stipend, or insurance if verified]\n\n"
+            "⏳ Deadline : [Verified deadline or 'Check official page']\n\n"
             "🔗 Apply: <a href=\"URL\">Official Link</a>\n\n"
             "📩 Join: @EthiopiaTopCompany\n\n"
             "#FullyFunded #Scholarships2027 #StudyAbroad #ApplyNow"
         )
-    else:
+        else:
         template = (
-            "💼 <b>[Job Title]</b>\n\n"
-            "🏢 ድርጅት & ቦታ: [Organization + City/Remote]\n\n"
-            "📋 መስፈርት: [Key qualification, experience, or deadline if verified]\n\n"
+            "💼 <b>[Job Vacancy Alert]</b>\n\n"
+            "🎯 Position: [Exact Job Title / Role]\n\n"
+            "🏢 Company & Place : [Organization + City/Remote]\n\n"
+            "📋 Requirement: [Key qualification, experience, or deadline if verified]\n\n"
             "🔗 Apply: <a href=\"URL\">Official Vacancy</a>\n\n"
             "📩 Join: @EthiopiaTopCompany\n\n"
             "#EthiopiaJobs #VacancyET #CareerBoost #HiringNow"
