@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import html
 import json
 import os
@@ -11,6 +12,7 @@ UNSPLASH_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
 FALLBACK_PHOTO = "PHOTO_PATH.png"
 TEMP_PHOTO = "job_post_image.jpg"
 HISTORY_FILE = "job_history.json"
+HEADERS = {"User-Agent": "YoniDigitalAgent/1.0 (contact@example.com)"}
 
 TOPICS = [
     (
@@ -20,7 +22,7 @@ TOPICS = [
             "verified current job vacancies in Ethiopia from Ethiopian job portals, "
             "banks, NGOs, or official company career pages via Google Search."
         ),
-        "modern office hiring team",
+        "office building",
     ),
     (
         "Scholarships & Fellowships",
@@ -30,7 +32,7 @@ TOPICS = [
             "funded global programs (including China/Europe/North America/exchange programs) "
             "via Google Search. Never invent deadlines or URLs."
         ),
-        "university library graduation",
+        "university campus building",
     ),
     (
         "Remote Jobs & Internships",
@@ -39,7 +41,7 @@ TOPICS = [
             "verified remote roles, graduate trainee programs, or internships from "
             "official company vacancy pages or reputable boards via Google Search."
         ),
-        "remote developer laptop workspace",
+        "corporate office",
     ),
 ]
 
@@ -106,6 +108,53 @@ def _call_gemini(model: str, prompt: str, use_search: bool) -> str:
     return data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 
+def _has_expired_deadline(text: str, now_utc: datetime) -> bool:
+    current_year = now_utc.year
+    today_date = now_utc.date()
+
+    # Check explicit past years near deadline/closing keywords
+    for match in re.finditer(
+        r"(?:deadline|closing|last date|expires?|ቀነ-ገደብ)[^\n]{0,100}",
+        text,
+        re.IGNORECASE,
+    ):
+        snippet = match.group(0)
+        years = [int(y) for y in re.findall(r"\b(20\d{2})\b", snippet)]
+        if years and max(years) < current_year:
+            return True
+
+        # Check YYYY-MM-DD dates
+        for iso_match in re.finditer(r"\b(20\d{2})-(\d{2})-(\d{2})\b", snippet):
+            try:
+                d = datetime(
+                    int(iso_match.group(1)),
+                    int(iso_match.group(2)),
+                    int(iso_match.group(3)),
+                ).date()
+                if d < today_date:
+                    return True
+            except ValueError:
+                pass
+
+        # Check Month DD, YYYY dates
+        month_pattern = (
+            r"\b(January|February|March|April|May|June|July|August|"
+            r"September|October|November|December)\s+(\d{1,2}),?\s+(20\d{2})\b"
+        )
+        for m_match in re.finditer(month_pattern, snippet, re.IGNORECASE):
+            try:
+                d = datetime.strptime(
+                    f"{m_match.group(1).title()} {int(m_match.group(2))} {m_match.group(3)}",
+                    "%B %d %Y",
+                ).date()
+                if d < today_date:
+                    return True
+            except ValueError:
+                pass
+
+    return False
+
+
 def _normalize_hashtags(caption: str, kind: str) -> str:
     tags = re.findall(r"#[A-Za-z0-9_]+", caption)
     clean_tags = []
@@ -168,6 +217,11 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
         else ""
     )
 
+    now_utc = datetime.now(timezone.utc)
+    today_str = now_utc.strftime("%B %d, %Y")
+    today_iso = now_utc.strftime("%Y-%m-%d")
+    now_utc_str = now_utc.strftime("%Y-%m-%d %H:%M UTC")
+
     if kind == "scholarship":
         template = (
             "🎓 <b>[Flag + Scholarship / Program Name & Year]</b>\n\n"
@@ -179,20 +233,30 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
             "📩 Join: @EthiopiaTopCompany\n\n"
             "#FullyFunded #Scholarships2027 #StudyAbroad #ApplyNow"
         )
+        image_rule = (
+            "IMAGE_QUERY: [Exact University or Institution Name + 'campus' or 'building' or 'logo']"
+        )
     else:
         template = (
             "💼 <b>[Job Vacancy Alert]</b>\n\n"
             "🎯 Position: [Exact Job Title / Role]\n\n"
-            "🏢 Company & Place : [Organization + City/Remote]\n\n"
+            "🏢 Company & Place: [Organization + City/Remote]\n\n"
             "📋 Requirement: [Key qualification, experience, or deadline if verified]\n\n"
             "🔗 Apply: <a href=\"URL\">Official Vacancy</a>\n\n"
             "📩 Join: @EthiopiaTopCompany\n\n"
             "#EthiopiaJobs #VacancyET #CareerBoost #HiringNow"
         )
+        image_rule = (
+            "IMAGE_QUERY: [Exact Company/Bank/NGO Name + 'building' or 'headquarters' or 'logo']"
+        )
 
     prompt = (
         f"Use Google Search to find ONE real, verified item for category: {category_name}. "
         f"Focus strictly on: {category_rule}.\n"
+        f"Current posting time: {now_utc_str} (date: {today_str} / {today_iso}). "
+        "CRITICAL DEADLINE RULE: Only select a listing that is still open at this exact posting time "
+        f"and whose application deadline is on or after {today_iso} (or explicitly ongoing/rolling "
+        "with no expired date). Never post expired, closed, or past-deadline listings.\n"
         "Write a Telegram post using natural Amharic-led English code-switching "
         "(clear Amharic labels/framing, accurate English titles, institutions, and links).\n"
         "Keep total length strictly UNDER 880 characters so Telegram photo caption never truncates.\n"
@@ -203,7 +267,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
         "- Output 4 hashtags max."
         f"{history_clause}\n"
         "After the hashtags, output on a new line ONLY:\n"
-        "IMAGE_QUERY: [2-4 English keywords for an Unsplash photo]"
+        f"{image_rule}"
     )
 
     raw_text = None
@@ -213,7 +277,11 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
     for model in models_to_try:
         for use_search in (True, False):
             try:
-                raw_text = _call_gemini(model, prompt, use_search)
+                candidate_text = _call_gemini(model, prompt, use_search)
+                if _has_expired_deadline(candidate_text, now_utc):
+                    print(f"Skipped expired listing from {model} (search={use_search})")
+                    continue
+                raw_text = candidate_text
                 print(f"Job post succeeded with model={model}, search={use_search} | {category_name}")
                 break
             except Exception as exc:
@@ -223,7 +291,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
             break
 
     if not raw_text:
-        raise RuntimeError(f"All Gemini attempts failed: {last_error}")
+        raise RuntimeError(f"All Gemini attempts failed or returned expired listings: {last_error}")
 
     query_match = re.search(r"IMAGE_QUERY:\s*(.+)", raw_text)
     image_query = query_match.group(1).strip() if query_match else default_query
@@ -232,6 +300,46 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
     caption = _normalize_hashtags(caption, kind)
     caption = _format_html_caption(caption)
     return caption, image_query, kind
+
+
+def download_wikimedia_photo(query: str) -> str | None:
+    try:
+        resp = requests.get(
+            "https://commons.wikimedia.org/w/api.php",
+            params={
+                "action": "query",
+                "generator": "search",
+                "gsrnamespace": 6,
+                "gsrsearch": query,
+                "gsrlimit": 5,
+                "prop": "imageinfo",
+                "iiprop": "url|mime",
+                "format": "json",
+            },
+            headers=HEADERS,
+            timeout=20,
+        )
+        resp.raise_for_status()
+        pages = resp.json().get("query", {}).get("pages", {})
+        for page in pages.values():
+            infos = page.get("imageinfo", [])
+            if not infos:
+                continue
+            info = infos[0]
+            mime = info.get("mime", "")
+            url = info.get("url", "")
+            if mime in ("image/jpeg", "image/png", "image/webp") and url:
+                img_resp = requests.get(url, headers=HEADERS, timeout=30)
+                img_resp.raise_for_status()
+                if len(img_resp.content) < 2048:
+                    continue
+                with open(TEMP_PHOTO, "wb") as f:
+                    f.write(img_resp.content)
+                print("Using Wikimedia photo for:", query)
+                return TEMP_PHOTO
+    except Exception as exc:
+        print("Wikimedia fallback:", exc)
+    return None
 
 
 def download_unsplash_photo(query: str) -> str:
@@ -250,6 +358,7 @@ def download_unsplash_photo(query: str) -> str:
         img_resp.raise_for_status()
         with open(TEMP_PHOTO, "wb") as f:
             f.write(img_resp.content)
+        print("Using Unsplash photo for:", query)
         return TEMP_PHOTO
     except Exception as exc:
         print("Unsplash fallback:", exc)
@@ -281,7 +390,7 @@ def post_to_channel(caption: str, photo_path: str) -> None:
 if __name__ == "__main__":
     run_number = int(os.getenv("GITHUB_RUN_NUMBER", "0"))
     caption, query, _kind = fetch_job_post(run_index=run_number)
-    photo_path = download_unsplash_photo(query)
+    photo_path = download_wikimedia_photo(query) or download_unsplash_photo(query)
     try:
         post_to_channel(caption, photo_path)
     finally:
