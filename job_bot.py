@@ -15,62 +15,36 @@ HISTORY_FILE = "job_history.json"
 TOPICS = [
     (
         "Ethiopia Jobs & Vacancies",
+        "job",
         (
             "verified current job vacancies in Ethiopia from Ethiopian job portals, "
-            "banks, NGOs, or official company career pages via Google Search. "
-            "Include role, organization, location, and application link if verified."
-        ),
-        (
-            "🏢 ድርጅት & ቦታ: [Organization + City/Remote]\n\n"
-            "📋 መስፈርት: [Key qualification, experience, or deadline if verified]\n\n"
-            "🔗 ማመልከቻ: [Verified <a href=\"URL\">Apply Link</a> or source name]"
+            "banks, NGOs, or official company career pages via Google Search."
         ),
         "modern office hiring team",
     ),
     (
-        "Remote & Global Jobs",
-        (
-            "verified remote, international, or entry-to-mid-level career openings "
-            "from official company vacancy pages or reputable boards via Google Search."
-        ),
-        (
-            "🌍 ዓይነት: [Remote / Hybrid / Contract + Role]\n\n"
-            "🛠️ ዋና ክህሎት: [Core skills required]\n\n"
-            "🔗 ማመልከቻ: [Verified <a href=\"URL\">Career Page</a> or source name]"
-        ),
-        "remote developer laptop workspace",
-    ),
-    (
         "Scholarships & Fellowships",
+        "scholarship",
         (
-            "verified active or upcoming scholarships, grants, or fellowships "
-            "(undergraduate, master's, PhD, or short programs) via Google Search. "
-            "Never guess deadlines or funding amounts."
-        ),
-        (
-            "🎓 ደረጃ & ሀገር: [Degree/program + country or online]\n\n"
-            "💰 ድጋፍ & ቀነ-ገደብ: [Funding note + verified deadline if available]\n\n"
-            "🔗 ዝርዝር: [Verified <a href=\"URL\">Official Link</a>]"
+            "verified active or upcoming scholarships, fellowships, or fully/partially "
+            "funded global programs (including China/Europe/North America/exchange programs) "
+            "via Google Search. Never invent deadlines or URLs."
         ),
         "university library graduation",
     ),
     (
-        "Internships & Entry Programs",
+        "Remote Jobs & Internships",
+        "job",
         (
-            "verified graduate trainee programs, internships, or bootcamps "
-            "for students and early-career professionals via Google Search."
+            "verified remote roles, graduate trainee programs, or internships from "
+            "official company vacancy pages or reputable boards via Google Search."
         ),
-        (
-            "🚀 ፕሮግራም: [Company/institution + track]\n\n"
-            "📌 ለማን ይሆናል: [Target background]\n\n"
-            "🔗 ማመልከቻ: [Verified <a href=\"URL\">Apply Link</a>]"
-        ),
-        "young professionals coworking",
+        "remote developer laptop workspace",
     ),
 ]
 
 
-def load_recent_history(limit: int = 15) -> list[str]:
+def load_recent_history(limit: int = 20) -> list[str]:
     if not os.path.exists(HISTORY_FILE):
         return []
     try:
@@ -81,13 +55,13 @@ def load_recent_history(limit: int = 15) -> list[str]:
         return []
 
 
-def save_to_history(caption: str, limit: int = 40) -> None:
+def save_to_history(caption: str, limit: int = 60) -> None:
     first_line = caption.splitlines()[0].strip() if caption.splitlines() else ""
     clean_title = re.sub(r"<[^>]+>", "", first_line).strip()
     if not clean_title:
         return
     history = load_recent_history(limit=limit)
-    if clean_title not in history[-5:]:
+    if clean_title not in history[-8:]:
         history.append(clean_title)
         with open(HISTORY_FILE, "w", encoding="utf-8") as f:
             json.dump(history[-limit:], f, ensure_ascii=False, indent=2)
@@ -132,7 +106,7 @@ def _call_gemini(model: str, prompt: str, use_search: bool) -> str:
     return data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 
-def _normalize_hashtags(caption: str) -> str:
+def _normalize_hashtags(caption: str, kind: str) -> str:
     tags = re.findall(r"#[A-Za-z0-9_]+", caption)
     clean_tags = []
     seen = set()
@@ -142,17 +116,22 @@ def _normalize_hashtags(caption: str) -> str:
             seen.add(key)
             clean_tags.append(t)
 
-    for default_tag in ("#EthiopiaJobs", "#Scholarships2026", "#CareerBoost"):
-        if len(clean_tags) < 3 and default_tag.lower() not in seen:
-            seen.add(default_tag.lower())
-            clean_tags.append(default_tag)
+    defaults = (
+        ("#FullyFunded", "#Scholarships2027", "#StudyAbroad", "#ApplyNow")
+        if kind == "scholarship"
+        else ("#EthiopiaJobs", "#VacancyET", "#CareerBoost", "#HiringNow")
+    )
+    for tag in defaults:
+        if len(clean_tags) < 4 and tag.lower() not in seen:
+            seen.add(tag.lower())
+            clean_tags.append(tag)
 
     clean_tags = clean_tags[:4]
     body = re.sub(r"(?:\n?\s*#[A-Za-z0-9_]+)+\s*$", "", caption).strip()
     body = re.sub(r"\n{3,}", "\n\n", body)
     tag_line = " ".join(clean_tags)
     combined = f"{body}\n\n{tag_line}" if tag_line else body
-    return combined[:1000]
+    return combined[:960]
 
 
 def _format_html_caption(text: str) -> str:
@@ -180,8 +159,8 @@ def _format_html_caption(text: str) -> str:
     return escaped[:1024]
 
 
-def fetch_job_post(run_index: int = 0) -> tuple[str, str]:
-    category_name, category_rule, category_format, default_query = TOPICS[run_index % len(TOPICS)]
+def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
+    category_name, kind, category_rule, default_query = TOPICS[run_index % len(TOPICS)]
     recent_history = load_recent_history()
     history_clause = (
         f"\nDo NOT repeat any of these recent listings: {', '.join(recent_history)}."
@@ -189,20 +168,38 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str]:
         else ""
     )
 
+    if kind == "scholarship":
+        template = (
+            "🎓 <b>[Flag + Scholarship / Program Name & Year]</b>\n\n"
+            "🏛️ ተቋም & ሀገር: [Institution + Country]\n\n"
+            "📚 ደረጃ & ዘርፍ: [Degree/Program + Key fields]\n\n"
+            "✅ ጥቅሞች: [Tuition, accommodation, stipend, or insurance if verified]\n\n"
+            "⏳ ቀነ-ገደብ: [Verified deadline or 'Check official page']\n\n"
+            "🔗 Apply: <a href=\"URL\">Official Link</a>\n\n"
+            "📩 Join: @EthiopiaTopCompany\n\n"
+            "#FullyFunded #Scholarships2027 #StudyAbroad #ApplyNow"
+        )
+    else:
+        template = (
+            "💼 <b>[Job Title]</b>\n\n"
+            "🏢 ድርጅት & ቦታ: [Organization + City/Remote]\n\n"
+            "📋 መስፈርት: [Key qualification, experience, or deadline if verified]\n\n"
+            "🔗 Apply: <a href=\"URL\">Official Vacancy</a>\n\n"
+            "📩 Join: @EthiopiaTopCompany\n\n"
+            "#EthiopiaJobs #VacancyET #CareerBoost #HiringNow"
+        )
+
     prompt = (
         f"Use Google Search to find ONE real, verified item for category: {category_name}. "
         f"Focus strictly on: {category_rule}.\n"
         "Write a Telegram post using natural Amharic-led English code-switching "
-        "(clear framing in Amharic, role titles/requirements/links in English).\n"
-        "Use this exact structure with ONE blank line between every section (under 780 characters):\n"
-        "📌 <b>[Role or Scholarship Title]</b>\n\n"
-        f"{category_format}\n\n"
-        "📩 Join & Share: @EthiopiaTopCompany\n\n"
-        "#EthiopiaJobs #VacancyET #Scholarships2026 #CareerBoost\n\n"
+        "(clear Amharic labels/framing, accurate English titles, institutions, and links).\n"
+        "Keep total length strictly UNDER 880 characters so Telegram photo caption never truncates.\n"
+        f"{template}\n\n"
         "Rules:\n"
-        "- Only use details and URLs grounded in Google Search results; never invent deadlines or links.\n"
+        "- Only use facts and URLs grounded in Google Search results; never invent deadlines or links.\n"
         "- Use Telegram HTML ONLY (<b>...</b> and <a href=\"https://...\">Label</a>). No ** or [brackets].\n"
-        "- Output 4 relevant hashtags max."
+        "- Output 4 hashtags max."
         f"{history_clause}\n"
         "After the hashtags, output on a new line ONLY:\n"
         "IMAGE_QUERY: [2-4 English keywords for an Unsplash photo]"
@@ -231,9 +228,9 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str]:
     image_query = query_match.group(1).strip() if query_match else default_query
 
     caption = re.sub(r"\n?IMAGE_QUERY:.*", "", raw_text, flags=re.S).strip()
-    caption = _normalize_hashtags(caption)
+    caption = _normalize_hashtags(caption, kind)
     caption = _format_html_caption(caption)
-    return caption, image_query
+    return caption, image_query, kind
 
 
 def download_unsplash_photo(query: str) -> str:
@@ -262,7 +259,7 @@ def post_to_channel(caption: str, photo_path: str) -> None:
     if not os.path.exists(photo_path):
         raise FileNotFoundError(f"Photo not found: {photo_path}")
 
-    safe_caption = html.unescape(text)
+    safe_caption = html.unescape(caption)
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
     with open(photo_path, "rb") as img:
         resp = requests.post(
@@ -282,7 +279,7 @@ def post_to_channel(caption: str, photo_path: str) -> None:
 
 if __name__ == "__main__":
     run_number = int(os.getenv("GITHUB_RUN_NUMBER", "0"))
-    caption, query = fetch_job_post(run_index=run_number)
+    caption, query, _kind = fetch_job_post(run_index=run_number)
     photo_path = download_unsplash_photo(query)
     try:
         post_to_channel(caption, photo_path)
