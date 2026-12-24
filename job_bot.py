@@ -9,10 +9,35 @@ BOT_TOKEN = os.getenv("JOB_BOT_TOKEN") or os.environ["TELEGRAM_BOT_TOKEN"]
 CHANNEL_ID = os.environ["JOB_CHANNEL_ID"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
 UNSPLASH_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
+PEXELS_KEY = os.getenv("PEXELS_API_KEY", "").strip()
+PIXABAY_KEY = os.getenv("PIXABAY_API_KEY", "").strip()
 FALLBACK_PHOTO = "ethiopia_top_companies_banner.png"
 TEMP_PHOTO = "job_post_image.jpg"
 HISTORY_FILE = "job_history.json"
 HEADERS = {"User-Agent": "YoniDigitalAgent/1.0 (contact@example.com)"}
+
+JOB_SOURCE_CHANNELS = [
+    "@freelance_ethio",
+    "@harmeejobs",
+    "@hahujobs",
+    "@Ethiojobshubs",
+    "@geezjobs_ethiopia",
+    "@ethioworks1",
+    "@Derejaofficial",
+    "@constructionvacancies",
+]
+
+SCHOLARSHIP_SOURCE_CHANNELS = [
+    "@OHUB4AllET",
+    "@BrightScholarship",
+    "@scholarcanada",
+    "@opcorners",
+    "@scholarships365",
+    "@Y2123",
+    "@EuropeStudy",
+    "@scholarshipsee",
+    "@scholarship",
+]
 
 TOPICS = [
     (
@@ -90,6 +115,37 @@ def get_available_models() -> list[str]:
         return []
 
 
+def fetch_telegram_channel_hints(channels: list[str], max_items: int = 4) -> list[str]:
+    hints: list[str] = []
+    for ch in channels[:5]:
+        username = ch.lstrip("@").strip()
+        if not username:
+            continue
+        try:
+            resp = requests.get(
+                f"https://t.me/s/{username}",
+                headers=HEADERS,
+                timeout=12,
+            )
+            if resp.status_code != 200:
+                continue
+            messages = re.findall(
+                r'class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>',
+                resp.text,
+                flags=re.S,
+            )
+            for raw_msg in messages[-2:]:
+                plain = re.sub(r"<[^>]+>", " ", raw_msg)
+                plain = html.unescape(re.sub(r"\s+", " ", plain)).strip()
+                if len(plain) >= 25:
+                    hints.append(f"@{username}: {plain[:140]}")
+                    if len(hints) >= max_items:
+                        return hints
+        except Exception:
+            continue
+    return hints
+
+
 def _call_gemini(model: str, prompt: str, use_search: bool) -> str:
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
@@ -112,7 +168,6 @@ def _has_expired_deadline(text: str, now_utc: datetime) -> bool:
     current_year = now_utc.year
     today_date = now_utc.date()
 
-    # Check explicit past years near deadline/closing keywords
     for match in re.finditer(
         r"(?:deadline|closing|last date|expires?|ቀነ-ገደብ)[^\n]{0,100}",
         text,
@@ -123,7 +178,6 @@ def _has_expired_deadline(text: str, now_utc: datetime) -> bool:
         if years and max(years) < current_year:
             return True
 
-        # Check YYYY-MM-DD dates
         for iso_match in re.finditer(r"\b(20\d{2})-(\d{2})-(\d{2})\b", snippet):
             try:
                 d = datetime(
@@ -136,7 +190,6 @@ def _has_expired_deadline(text: str, now_utc: datetime) -> bool:
             except ValueError:
                 pass
 
-        # Check Month DD, YYYY dates
         month_pattern = (
             r"\b(January|February|March|April|May|June|July|August|"
             r"September|October|November|December)\s+(\d{1,2}),?\s+(20\d{2})\b"
@@ -185,7 +238,6 @@ def _normalize_hashtags(caption: str, kind: str) -> str:
         if low not in {x.lower() for x in final_tags} and len(final_tags) < 5:
             final_tags.append(tag)
 
-    # Ensure at least 1 common tag is always present
     if not any(t.lower() in {c.lower() for c in common_tags} for t in final_tags):
         final_tags = (final_tags[:3] + common_tags[:1])[:4]
 
@@ -235,6 +287,23 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
     today_iso = now_utc.strftime("%Y-%m-%d")
     now_utc_str = now_utc.strftime("%Y-%m-%d %H:%M UTC")
 
+    ref_channels = (
+        SCHOLARSHIP_SOURCE_CHANNELS if kind == "scholarship" else JOB_SOURCE_CHANNELS
+    )
+    tg_hints = fetch_telegram_channel_hints(ref_channels)
+    extra_source_clause = ""
+    if ref_channels:
+        extra_source_clause += (
+            f"\nOptional extra inspiration channels (do NOT restrict to these only; "
+            f"also search broadly across official sites & boards): {', '.join(ref_channels)}."
+        )
+    if tg_hints:
+        extra_source_clause += (
+            "\nRecent Telegram preview snippets (treat only as optional leads; "
+            "verify open status, deadline, and official URL via Google Search): "
+            + " | ".join(tg_hints)
+        )
+
     if kind == "scholarship":
         template = (
             "🎓 <b>[Flag + Scholarship / Program Name & Year]</b>\n\n"
@@ -244,7 +313,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
             "⏳ Deadline: [Verified deadline or 'Check official page']\n\n"
             "🔗 Apply: <a href=\"URL\">Official Link</a>\n\n"
             "📩 Join: @EthiopiaTopCompany\n\n"
-            "#FullyFunded #Scholarships2027 #StudyAbroad #ApplyNow"
+            "#Scholarships2027 #StudyAbroad"
         )
         image_rule = (
             "IMAGE_QUERY: [Exact University or Institution Name + 'campus' or 'building' or 'logo']"
@@ -257,13 +326,13 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
             "📋 Requirement: [Key qualification, experience, or deadline if verified]\n\n"
             "🔗 Apply: <a href=\"URL\">Official Vacancy</a>\n\n"
             "📩 Join: @EthiopiaTopCompany\n\n"
-            "#EthiopiaJobs #VacancyET #CareerBoost #HiringNow"
+            "#EthiopiaJobs #VacancyET"
         )
         image_rule = (
             "IMAGE_QUERY: [Exact Company/Bank/NGO Name + 'building' or 'headquarters' or 'logo']"
         )
 
-        prompt = (
+    prompt = (
         f"Use Google Search to find ONE real, verified item for category: {category_name}. "
         f"Focus strictly on: {category_rule}.\n"
         f"Current posting time: {now_utc_str} (date: {today_str} / {today_iso}). "
@@ -279,7 +348,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
         "- Use Telegram HTML ONLY (<b>...</b> and <a href=\"https://...\">Label</a>). No ** or [brackets].\n"
         "- Hashtags: include 1-2 common tags (#EthiopiaJobs/#VacancyET or #Scholarships2027/#StudyAbroad) "
         "plus 2-3 specific/trending tags matching the country, university, sector, or role (4-5 max)."
-        f"{history_clause}\n"
+        f"{history_clause}{extra_source_clause}\n"
         "After the hashtags, output on a new line ONLY:\n"
         f"{image_rule}"
     )
@@ -316,6 +385,97 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
     return caption, image_query, kind
 
 
+def _save_image_bytes(content: bytes) -> str | None:
+    if not content or len(content) < 4096:
+        return None
+    with open(TEMP_PHOTO, "wb") as f:
+        f.write(content)
+    return TEMP_PHOTO
+
+
+def download_pixabay_photo(query: str) -> str | None:
+    if not PIXABAY_KEY:
+        return None
+    try:
+        resp = requests.get(
+            "https://pixabay.com/api/",
+            params={
+                "key": PIXABAY_KEY,
+                "q": query[:100],
+                "image_type": "photo",
+                "orientation": "horizontal",
+                "per_page": 5,
+                "safesearch": "true",
+            },
+            timeout=20,
+        )
+        resp.raise_for_status()
+        hits = resp.json().get("hits", [])
+        for hit in hits:
+            url = hit.get("largeImageURL") or hit.get("webformatURL")
+            if not url:
+                continue
+            img_resp = requests.get(url, timeout=30)
+            img_resp.raise_for_status()
+            saved = _save_image_bytes(img_resp.content)
+            if saved:
+                print("Using Pixabay photo for:", query)
+                return saved
+    except Exception as exc:
+        print("Pixabay fallback:", exc)
+    return None
+
+
+def download_pexels_photo(query: str) -> str | None:
+    if not PEXELS_KEY:
+        return None
+    try:
+        resp = requests.get(
+            "https://api.pexels.com/v1/search",
+            params={"query": query, "per_page": 5, "orientation": "landscape"},
+            headers={"Authorization": PEXELS_KEY},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        photos = resp.json().get("photos", [])
+        for p in photos:
+            url = p.get("src", {}).get("large2x") or p.get("src", {}).get("large")
+            if not url:
+                continue
+            img_resp = requests.get(url, timeout=30)
+            img_resp.raise_for_status()
+            saved = _save_image_bytes(img_resp.content)
+            if saved:
+                print("Using Pexels photo for:", query)
+                return saved
+    except Exception as exc:
+        print("Pexels fallback:", exc)
+    return None
+
+
+def download_unsplash_photo(query: str) -> str | None:
+    if not UNSPLASH_KEY:
+        return None
+    try:
+        resp = requests.get(
+            "https://api.unsplash.com/photos/random",
+            params={"query": query, "orientation": "landscape"},
+            headers={"Authorization": f"Client-ID {UNSPLASH_KEY}"},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        img_url = resp.json()["urls"]["regular"]
+        img_resp = requests.get(img_url, timeout=30)
+        img_resp.raise_for_status()
+        saved = _save_image_bytes(img_resp.content)
+        if saved:
+            print("Using Unsplash photo for:", query)
+            return saved
+    except Exception as exc:
+        print("Unsplash fallback:", exc)
+    return None
+
+
 def download_wikimedia_photo(query: str) -> str | None:
     try:
         resp = requests.get(
@@ -345,38 +505,44 @@ def download_wikimedia_photo(query: str) -> str | None:
             if mime in ("image/jpeg", "image/png", "image/webp") and url:
                 img_resp = requests.get(url, headers=HEADERS, timeout=30)
                 img_resp.raise_for_status()
-                if len(img_resp.content) < 2048:
-                    continue
-                with open(TEMP_PHOTO, "wb") as f:
-                    f.write(img_resp.content)
-                print("Using Wikimedia photo for:", query)
-                return TEMP_PHOTO
+                saved = _save_image_bytes(img_resp.content)
+                if saved:
+                    print("Using Wikimedia photo for:", query)
+                    return saved
     except Exception as exc:
         print("Wikimedia fallback:", exc)
     return None
 
 
-def download_unsplash_photo(query: str) -> str:
-    if not UNSPLASH_KEY:
-        return FALLBACK_PHOTO
-    try:
-        resp = requests.get(
-            "https://api.unsplash.com/photos/random",
-            params={"query": query, "orientation": "landscape"},
-            headers={"Authorization": f"Client-ID {UNSPLASH_KEY}"},
-            timeout=20,
+def resolve_post_photo(query: str, kind: str, default_query: str) -> str:
+    fallback_queries = (
+        [query, default_query, "university students library", "european university campus"]
+        if kind == "scholarship"
+        else [query, default_query, "modern corporate office", "business team meeting"]
+    )
+    seen = set()
+    candidates = []
+    for q in fallback_queries:
+        clean = (q or "").strip()
+        if clean and clean.lower() not in seen:
+            seen.add(clean.lower())
+            candidates.append(clean)
+
+    for q in candidates:
+        providers = (
+            (download_wikimedia_photo, download_pixabay_photo, download_unsplash_photo)
+            if kind == "scholarship"
+            else (download_pixabay_photo, download_unsplash_photo, download_wikimedia_photo)
         )
-        resp.raise_for_status()
-        img_url = resp.json()["urls"]["regular"]
-        img_resp = requests.get(img_url, timeout=30)
-        img_resp.raise_for_status()
-        with open(TEMP_PHOTO, "wb") as f:
-            f.write(img_resp.content)
-        print("Using Unsplash photo for:", query)
-        return TEMP_PHOTO
-    except Exception as exc:
-        print("Unsplash fallback:", exc)
-        return FALLBACK_PHOTO
+        for fn in providers:
+            photo = fn(q)
+            if photo:
+                return photo
+        photo = download_pexels_photo(q)
+        if photo:
+            return photo
+
+    return FALLBACK_PHOTO
 
 
 def post_to_channel(caption: str, photo_path: str) -> None:
@@ -403,8 +569,9 @@ def post_to_channel(caption: str, photo_path: str) -> None:
 
 if __name__ == "__main__":
     run_number = int(os.getenv("GITHUB_RUN_NUMBER", "0"))
-    caption, query, _kind = fetch_job_post(run_index=run_number)
-    photo_path = download_wikimedia_photo(query) or download_unsplash_photo(query)
+    caption, query, kind = fetch_job_post(run_index=run_number)
+    _, _, _, default_query = TOPICS[run_number % len(TOPICS)]
+    photo_path = resolve_post_photo(query, kind, default_query)
     try:
         post_to_channel(caption, photo_path)
     finally:
