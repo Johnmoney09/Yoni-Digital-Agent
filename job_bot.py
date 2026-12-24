@@ -168,7 +168,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
         else ""
     )
 
-        if kind == "scholarship":
+    if kind == "scholarship":
         template = (
             "🎓 <b>[Flag + Scholarship / Program Name & Year]</b>\n\n"
             "🏛️ Institution & Country: [Institution + Country]\n\n"
@@ -183,8 +183,8 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
         template = (
             "💼 <b>[Job Vacancy Alert]</b>\n\n"
             "🎯 Position: [Exact Job Title / Role]\n\n"
-            "🏢 ድርጅት & ቦታ: [Organization + City/Remote]\n\n"
-            "📋 መስፈርት: [Key qualification, experience, or deadline if verified]\n\n"
+            "🏢 Company & Place : [Organization + City/Remote]\n\n"
+            "📋 Requirement: [Key qualification, experience, or deadline if verified]\n\n"
             "🔗 Apply: <a href=\"URL\">Official Vacancy</a>\n\n"
             "📩 Join: @EthiopiaTopCompany\n\n"
             "#EthiopiaJobs #VacancyET #CareerBoost #HiringNow"
