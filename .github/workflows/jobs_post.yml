@@ -2,9 +2,7 @@ name: Post Jobs & Scholarships
 
 on:
   schedule:
-    - cron: "0 6 * * *"
-    - cron: "0 12 * * *"
-    - cron: "0 17 * * *"
+    - cron: "0 */3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -25,10 +23,14 @@ jobs:
 
       - name: Run job bot
         env:
+          JOB_BOT_TOKEN: ${{ secrets.JOB_BOT_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           JOB_CHANNEL_ID: ${{ secrets.JOB_CHANNEL_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: python job_bot.py
 
       - name: Save job history
@@ -36,6 +38,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add job_history.json
-          git diff --staged --quiet || git commit -m "Update job history"
-          git pull --rebase origin main
-          git push
+          if [ -n "$(git status --porcelain)" ]; then
+            git commit -m "Update job history"
+            git pull --rebase --autostash origin main
+            git push
+          fi
