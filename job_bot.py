@@ -146,14 +146,14 @@ def fetch_telegram_channel_hints(channels: list[str], max_items: int = 4) -> lis
     return hints
 
 
-def _call_gemini(model: str, prompt: str, use_search: bool) -> str:
+def _call_gemini(model: str, prompt: str, use_search: bool) -> tuple[str, list[str]]:
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{model}:generateContent?key={GEMINI_API_KEY}"
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.65},
+        "generationConfig": {"temperature": 0.4},
     }
     if use_search:
         payload["tools"] = [{"google_search": {}}]
@@ -161,7 +161,73 @@ def _call_gemini(model: str, prompt: str, use_search: bool) -> str:
     resp = requests.post(url, json=payload, timeout=45)
     resp.raise_for_status()
     data = resp.json()
-    return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+    candidate = data["candidates"][0]
+    text = candidate["content"]["parts"][0]["text"].strip()
+
+    sources: list[str] = []
+    chunks = (
+        candidate.get("groundingMetadata", {})
+        .get("groundingChunks", [])
+    )
+    for ch in chunks:
+        uri = (ch.get("web") or {}).get("uri", "").strip()
+        if uri.startswith("http") and uri not in sources:
+            sources.append(uri)
+    return text, sources
+
+
+def _extract_url(caption: str) -> str | None:
+    m = re.search(r'href=["\'](https?://[^"\']+)["\']', caption)
+    return m.group(1).strip() if m else None
+
+
+def _is_url_reachable(url: str) -> bool:
+    if not url or not url.startswith(("http://", "https://")):
+        return False
+    try:
+        resp = requests.head(url, headers=HEADERS, timeout=10, allow_redirects=True)
+        if resp.status_code in (403, 405) or resp.status_code >= 500:
+            resp = requests.get(
+                url, headers=HEADERS, timeout=12, allow_redirects=True, stream=True
+            )
+        return 200 <= resp.status_code < 400
+    except Exception as exc:
+        print(f"URL check failed for {url}: {exc}")
+        return False
+
+
+def _replace_apply_url(caption: str, new_url: str) -> str:
+    if re.search(r'href=["\']https?://[^"\']+["\']', caption):
+        return re.sub(
+            r'href=["\']https?://[^"\']+["\']',
+            f'href="{new_url}"',
+            caption,
+            count=1,
+        )
+    return caption
+
+
+def _resolve_verified_url(caption: str, grounded_urls: list[str]) -> str | None:
+    extracted = _extract_url(caption)
+    if extracted and _is_url_reachable(extracted):
+        return extracted
+
+    if extracted:
+        print(f"Rejecting/replacing unreachable URL: {extracted}")
+
+    for src in grounded_urls:
+        if "vertexaisearch.cloud.google.com" in src:
+            continue
+        if _is_url_reachable(src):
+            print(f"Using grounded source URL: {src}")
+            return src
+
+    for src in grounded_urls:
+        if _is_url_reachable(src):
+            print(f"Using grounded redirect URL: {src}")
+            return src
+
+    return None
 
 
 def _has_expired_deadline(text: str, now_utc: datetime) -> bool:
@@ -320,7 +386,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
         )
     else:
         template = (
-            "💼 <b>[Job Vacancy Alert]</b>\n\n"
+            "💼 <b> Job Vacancy </b>\n\n"
             "🎯 Position: [Exact Job Title / Role]\n\n"
             "🏢 Company & Place: [Organization + City/Remote]\n\n"
             "📋 Requirement: [Key qualification, experience, or deadline if verified]\n\n"
@@ -344,45 +410,51 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
         "Keep total length strictly UNDER 880 characters so Telegram photo caption never truncates.\n"
         f"{template}\n\n"
         "Rules:\n"
-        "- Only use facts and URLs grounded in Google Search results; never invent deadlines or links.\n"
+        "- Use ONLY URLs returned by Google Search grounding; NEVER guess or invent subdomains.\n"
         "- Use Telegram HTML ONLY (<b>...</b> and <a href=\"https://...\">Label</a>). No ** or [brackets].\n"
         "- Hashtags: include 1-2 common tags (#EthiopiaJobs/#VacancyET or #Scholarships2027/#StudyAbroad) "
-        "plus 2-3 specific/trending tags matching the country, university, sector, or role (4-5 max)."
+        "plus 3-4 specific/trending tags matching the country, university, sector, or role (4-5 max)."
         f"{history_clause}{extra_source_clause}\n"
         "After the hashtags, output on a new line ONLY:\n"
         f"{image_rule}"
     )
 
-    raw_text = None
     last_error = None
     models_to_try = get_available_models() or ["gemini-flash-latest", "gemini-2.5-flash"]
 
-    for model in models_to_try:
-        for use_search in (True, False):
+    for attempt in range(2):
+        for model in models_to_try:
             try:
-                candidate_text = _call_gemini(model, prompt, use_search)
+                candidate_text, grounded_urls = _call_gemini(model, prompt, use_search=True)
                 if _has_expired_deadline(candidate_text, now_utc):
-                    print(f"Skipped expired listing from {model} (search={use_search})")
+                    print(f"Skipped expired listing from {model}")
                     continue
-                raw_text = candidate_text
-                print(f"Job post succeeded with model={model}, search={use_search} | {category_name}")
-                break
+
+                query_match = re.search(r"IMAGE_QUERY:\s*(.+)", candidate_text)
+                image_query = query_match.group(1).strip() if query_match else default_query
+
+                caption = re.sub(r"\n?IMAGE_QUERY:.*", "", candidate_text, flags=re.S).strip()
+                caption = _normalize_hashtags(caption, kind)
+                caption = _format_html_caption(caption)
+
+                verified_url = _resolve_verified_url(caption, grounded_urls)
+                if not verified_url:
+                    print(f"Skipped unverified URL from {model}")
+                    continue
+
+                caption = _replace_apply_url(caption, verified_url)
+                print(
+                    f"Job post succeeded with model={model} (attempt={attempt + 1}) | "
+                    f"{category_name} | url={verified_url}"
+                )
+                return caption, image_query, kind
             except Exception as exc:
                 last_error = exc
-                print(f"Job post failed ({model}, search={use_search}): {exc}")
-        if raw_text:
-            break
+                print(f"Job post failed ({model}, attempt={attempt + 1}): {exc}")
 
-    if not raw_text:
-        raise RuntimeError(f"All Gemini attempts failed or returned expired listings: {last_error}")
-
-    query_match = re.search(r"IMAGE_QUERY:\s*(.+)", raw_text)
-    image_query = query_match.group(1).strip() if query_match else default_query
-
-    caption = re.sub(r"\n?IMAGE_QUERY:.*", "", raw_text, flags=re.S).strip()
-    caption = _normalize_hashtags(caption, kind)
-    caption = _format_html_caption(caption)
-    return caption, image_query, kind
+    raise RuntimeError(
+        f"All Gemini attempts failed or returned expired/broken URLs: {last_error}"
+    )
 
 
 def _save_image_bytes(content: bytes) -> str | None:
