@@ -652,20 +652,47 @@ def resolve_post_photo(query: str, kind: str, default_query: str) -> str:
     q_low = q_clean.lower()
     wants_logo = "logo" in q_low or "unicef" in q_low
 
-    # 1) ሎጎ ወይም እንደ UNICEF ያለ ድርጅት ሲሆን መጀመሪያ Wikimedia Commons ሞክር
+    candidates: list[str] = []
     if wants_logo:
-        candidates = [
+        for cand in (
             q_clean,
             re.sub(r"\blogo\b", "emblem", q_clean, flags=re.I).strip(),
             re.sub(r"\blogo\b", "", q_clean, flags=re.I).strip(),
-        ]
-        for cand in candidates:
+        ):
             if cand and not _is_blocked_photo_url_or_query(cand):
                 photo = download_wikimedia_photo(cand)
                 if photo:
                     return photo
-        return FALLBACK_PHOTO
+        # ሎጎ ካልተገኘ ወደ ባነር ከመዝለል በፊት የድርጅቱን/የቦታውን ፎቶ ሞክር
+        base_subject = re.sub(r"\b(logo|emblem)\b", "", q_clean, flags=re.I).strip()
+        if base_subject:
+            candidates.append(f"{base_subject} building")
 
+    fallback_queries = (
+        [q_clean, default_query, "university campus students"]
+        if kind == "scholarship"
+        else [q_clean, default_query, "modern corporate office"]
+    )
+    candidates.extend(fallback_queries)
+
+    seen = set()
+    for q in candidates:
+        clean = re.sub(r"\blogo\b", "", (q or ""), flags=re.I).strip()
+        if not clean or clean.lower() in seen or _is_blocked_photo_url_or_query(clean):
+            continue
+        seen.add(clean.lower())
+        photo = (
+            download_wikimedia_photo(clean)
+            or download_pixabay_photo(clean)
+            or download_unsplash_photo(clean)
+            or download_pexels_photo(clean)
+        )
+        if photo:
+            return photo
+
+    return FALLBACK_PHOTO
+
+    
     # 2) ለመደበኛ ፎቶዎች
     fallback_queries = (
         [q_clean, default_query, "university campus students"]
