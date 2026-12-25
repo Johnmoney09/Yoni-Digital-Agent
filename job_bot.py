@@ -70,6 +70,17 @@ TOPICS = [
     ),
 ]
 
+BLOCKED_PHOTO_TERMS = (
+    "shell",
+    "gas station",
+    "fuel pump",
+    "petrol",
+    "diesel",
+    "refinery",
+    "casino",
+    "slot",
+)
+
 
 def load_recent_history(limit: int = 20) -> list[str]:
     if not os.path.exists(HISTORY_FILE):
@@ -274,6 +285,27 @@ def _has_expired_deadline(text: str, now_utc: datetime) -> bool:
     return False
 
 
+def _clean_citations(text: str) -> str:
+    return re.sub(r"\s*\[\d+(?:\.\d+)?(?:\s*,\s*\d+(?:\.\d+)?)*\]", "", text)
+
+
+def _normalize_post_header(caption: str, kind: str) -> str:
+    low = caption.lower()
+    is_program = any(k in low for k in ("internship", "fellowship", "scholarship", "grant"))
+    lines = caption.splitlines()
+    if not lines:
+        return caption
+
+    first = lines[0]
+    if kind == "scholarship" or ("internship" in low and "<b>" in first):
+        if "job vacancy" in low and not re.search(r"internship|fellowship|scholarship", first, re.I):
+            lines[0] = "🎓 <b>Scholarship & Fellowship Alert</b>"
+    elif is_program and "job vacancy" in first.lower():
+        lines[0] = "🎓 <b>Internship & Opportunity Alert</b>"
+
+    return "\n".join(lines)
+
+
 def _normalize_hashtags(caption: str, kind: str) -> str:
     raw_tags = re.findall(r"#[A-Za-z0-9_]+", caption)
     blocked = {
@@ -283,11 +315,15 @@ def _normalize_hashtags(caption: str, kind: str) -> str:
         "#studyabroad2027",
     }
 
+    low_cap = caption.lower()
     dynamic_tags = []
     seen = set()
     for t in raw_tags:
         low = t.lower()
         if low in blocked or low in seen:
+            continue
+        # ከይዘቱ ጋር የማይገናኝ ዩኒቨርሲቲ tag እንዳይቀላቀል
+        if "cambridge" in low and "cambridge" not in low_cap:
             continue
         seen.add(low)
         dynamic_tags.append(t)
@@ -315,7 +351,8 @@ def _normalize_hashtags(caption: str, kind: str) -> str:
 
 
 def _format_html_caption(text: str) -> str:
-    cleaned = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text, flags=re.S)
+    cleaned = _clean_citations(text)
+    cleaned = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", cleaned, flags=re.S)
     cleaned = re.sub(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", r"\1", cleaned)
 
     placeholders: list[tuple[str, str]] = []
@@ -382,11 +419,11 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
             "#Scholarships2027 #StudyAbroad"
         )
         image_rule = (
-            "IMAGE_QUERY: [Exact University or Institution Name + 'campus' or 'building' or 'logo']"
+            "IMAGE_QUERY: [Exact University or Institution Name + 'logo' or 'campus']"
         )
     else:
         template = (
-            "💼 <b> Job Vacancy </b>\n\n"
+            "💼 <b>[Job Vacancy Alert]</b>\n\n"
             "🎯 Position: [Exact Job Title / Role]\n\n"
             "🏢 Company & Place: [Organization + City/Remote]\n\n"
             "📋 Requirement: [Key qualification, experience, or deadline if verified]\n\n"
@@ -395,7 +432,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
             "#EthiopiaJobs #VacancyET"
         )
         image_rule = (
-            "IMAGE_QUERY: [Exact Company/Bank/NGO Name + 'building' or 'headquarters' or 'logo']"
+            "IMAGE_QUERY: [Exact Company/Bank/NGO Name + 'logo' or 'headquarters']"
         )
 
     prompt = (
@@ -407,13 +444,14 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
         "with no expired date). Never post expired, closed, or past-deadline listings.\n"
         "Write a Telegram post using natural Amharic-led English code-switching "
         "(clear Amharic labels/framing, accurate English titles, institutions, and links).\n"
+        "Do NOT include bracketed citation numbers like [1.14] or [1.17].\n"
         "Keep total length strictly UNDER 880 characters so Telegram photo caption never truncates.\n"
         f"{template}\n\n"
         "Rules:\n"
         "- Use ONLY URLs returned by Google Search grounding; NEVER guess or invent subdomains.\n"
         "- Use Telegram HTML ONLY (<b>...</b> and <a href=\"https://...\">Label</a>). No ** or [brackets].\n"
         "- Hashtags: include 1-2 common tags (#EthiopiaJobs/#VacancyET or #Scholarships2027/#StudyAbroad) "
-        "plus 3-4 specific/trending tags matching the country, university, sector, or role (4-5 max)."
+        "plus 2-3 specific/trending tags matching the country, university, sector, or role (4-5 max)."
         f"{history_clause}{extra_source_clause}\n"
         "After the hashtags, output on a new line ONLY:\n"
         f"{image_rule}"
@@ -434,6 +472,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
                 image_query = query_match.group(1).strip() if query_match else default_query
 
                 caption = re.sub(r"\n?IMAGE_QUERY:.*", "", candidate_text, flags=re.S).strip()
+                caption = _normalize_post_header(caption, kind)
                 caption = _normalize_hashtags(caption, kind)
                 caption = _format_html_caption(caption)
 
@@ -457,8 +496,15 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
     )
 
 
-def _save_image_bytes(content: bytes) -> str | None:
+def _is_blocked_photo_url_or_query(text: str) -> bool:
+    low = (text or "").lower()
+    return any(term in low for term in BLOCKED_PHOTO_TERMS)
+
+
+def _save_image_bytes(content: bytes, source_hint: str = "") -> str | None:
     if not content or len(content) < 4096:
+        return None
+    if _is_blocked_photo_url_or_query(source_hint):
         return None
     with open(TEMP_PHOTO, "wb") as f:
         f.write(content)
@@ -466,7 +512,7 @@ def _save_image_bytes(content: bytes) -> str | None:
 
 
 def download_pixabay_photo(query: str) -> str | None:
-    if not PIXABAY_KEY:
+    if not PIXABAY_KEY or "logo" in query.lower() or _is_blocked_photo_url_or_query(query):
         return None
     try:
         resp = requests.get(
@@ -484,12 +530,15 @@ def download_pixabay_photo(query: str) -> str | None:
         resp.raise_for_status()
         hits = resp.json().get("hits", [])
         for hit in hits:
+            tags = str(hit.get("tags", ""))
+            if _is_blocked_photo_url_or_query(tags):
+                continue
             url = hit.get("largeImageURL") or hit.get("webformatURL")
             if not url:
                 continue
             img_resp = requests.get(url, timeout=30)
             img_resp.raise_for_status()
-            saved = _save_image_bytes(img_resp.content)
+            saved = _save_image_bytes(img_resp.content, tags)
             if saved:
                 print("Using Pixabay photo for:", query)
                 return saved
@@ -499,7 +548,7 @@ def download_pixabay_photo(query: str) -> str | None:
 
 
 def download_pexels_photo(query: str) -> str | None:
-    if not PEXELS_KEY:
+    if not PEXELS_KEY or "logo" in query.lower() or _is_blocked_photo_url_or_query(query):
         return None
     try:
         resp = requests.get(
@@ -511,12 +560,15 @@ def download_pexels_photo(query: str) -> str | None:
         resp.raise_for_status()
         photos = resp.json().get("photos", [])
         for p in photos:
+            alt = str(p.get("alt", ""))
+            if _is_blocked_photo_url_or_query(alt):
+                continue
             url = p.get("src", {}).get("large2x") or p.get("src", {}).get("large")
             if not url:
                 continue
             img_resp = requests.get(url, timeout=30)
             img_resp.raise_for_status()
-            saved = _save_image_bytes(img_resp.content)
+            saved = _save_image_bytes(img_resp.content, alt)
             if saved:
                 print("Using Pexels photo for:", query)
                 return saved
@@ -526,7 +578,7 @@ def download_pexels_photo(query: str) -> str | None:
 
 
 def download_unsplash_photo(query: str) -> str | None:
-    if not UNSPLASH_KEY:
+    if not UNSPLASH_KEY or "logo" in query.lower() or _is_blocked_photo_url_or_query(query):
         return None
     try:
         resp = requests.get(
@@ -536,10 +588,14 @@ def download_unsplash_photo(query: str) -> str | None:
             timeout=20,
         )
         resp.raise_for_status()
-        img_url = resp.json()["urls"]["regular"]
+        data = resp.json()
+        desc = f"{data.get('description', '')} {data.get('alt_description', '')}"
+        if _is_blocked_photo_url_or_query(desc):
+            return None
+        img_url = data["urls"]["regular"]
         img_resp = requests.get(img_url, timeout=30)
         img_resp.raise_for_status()
-        saved = _save_image_bytes(img_resp.content)
+        saved = _save_image_bytes(img_resp.content, desc)
         if saved:
             print("Using Unsplash photo for:", query)
             return saved
@@ -549,6 +605,8 @@ def download_unsplash_photo(query: str) -> str | None:
 
 
 def download_wikimedia_photo(query: str) -> str | None:
+    if _is_blocked_photo_url_or_query(query):
+        return None
     try:
         resp = requests.get(
             "https://commons.wikimedia.org/w/api.php",
@@ -568,6 +626,9 @@ def download_wikimedia_photo(query: str) -> str | None:
         resp.raise_for_status()
         pages = resp.json().get("query", {}).get("pages", {})
         for page in pages.values():
+            title = str(page.get("title", ""))
+            if _is_blocked_photo_url_or_query(title):
+                continue
             infos = page.get("imageinfo", [])
             if not infos:
                 continue
@@ -577,7 +638,7 @@ def download_wikimedia_photo(query: str) -> str | None:
             if mime in ("image/jpeg", "image/png", "image/webp") and url:
                 img_resp = requests.get(url, headers=HEADERS, timeout=30)
                 img_resp.raise_for_status()
-                saved = _save_image_bytes(img_resp.content)
+                saved = _save_image_bytes(img_resp.content, title)
                 if saved:
                     print("Using Wikimedia photo for:", query)
                     return saved
@@ -587,30 +648,42 @@ def download_wikimedia_photo(query: str) -> str | None:
 
 
 def resolve_post_photo(query: str, kind: str, default_query: str) -> str:
+    q_clean = (query or "").strip()
+    q_low = q_clean.lower()
+    wants_logo = "logo" in q_low or "unicef" in q_low
+
+    # 1) ሎጎ ወይም እንደ UNICEF ያለ ድርጅት ሲሆን መጀመሪያ Wikimedia Commons ሞክር
+    if wants_logo:
+        candidates = [
+            q_clean,
+            re.sub(r"\blogo\b", "emblem", q_clean, flags=re.I).strip(),
+            re.sub(r"\blogo\b", "", q_clean, flags=re.I).strip(),
+        ]
+        for cand in candidates:
+            if cand and not _is_blocked_photo_url_or_query(cand):
+                photo = download_wikimedia_photo(cand)
+                if photo:
+                    return photo
+        return FALLBACK_PHOTO
+
+    # 2) ለመደበኛ ፎቶዎች
     fallback_queries = (
-        [query, default_query, "university students library", "european university campus"]
+        [q_clean, default_query, "university campus students"]
         if kind == "scholarship"
-        else [query, default_query, "modern corporate office", "business team meeting"]
+        else [q_clean, default_query, "modern corporate office"]
     )
     seen = set()
-    candidates = []
     for q in fallback_queries:
         clean = (q or "").strip()
-        if clean and clean.lower() not in seen:
-            seen.add(clean.lower())
-            candidates.append(clean)
-
-    for q in candidates:
-        providers = (
-            (download_wikimedia_photo, download_pixabay_photo, download_unsplash_photo)
-            if kind == "scholarship"
-            else (download_pixabay_photo, download_unsplash_photo, download_wikimedia_photo)
+        if not clean or clean.lower() in seen or _is_blocked_photo_url_or_query(clean):
+            continue
+        seen.add(clean.lower())
+        photo = (
+            download_wikimedia_photo(clean)
+            or download_pixabay_photo(clean)
+            or download_unsplash_photo(clean)
+            or download_pexels_photo(clean)
         )
-        for fn in providers:
-            photo = fn(q)
-            if photo:
-                return photo
-        photo = download_pexels_photo(q)
         if photo:
             return photo
 
