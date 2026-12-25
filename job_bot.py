@@ -423,7 +423,7 @@ def fetch_job_post(run_index: int = 0) -> tuple[str, str, str]:
         )
     else:
         template = (
-            "💼 <b>[Job Vacancy Alert]</b>\n\n"
+            "💼 <b> የስራ ማስታወቂያ / Job Alert </b>\n\n"
             "🎯 Position: [Exact Job Title / Role]\n\n"
             "🏢 Company & Place: [Organization + City/Remote]\n\n"
             "📋 Requirement: [Key qualification, experience, or deadline if verified]\n\n"
